@@ -309,6 +309,11 @@ android {
             versionNameSuffix = "-relWithDebInfo"
             applicationIdSuffix = ".relWithDebInfo"
             isJniDebuggable = true
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DSTORM_MK8D_DIAGNOSTICS=ON"
+                }
+            }
         }
 
         // Retail-speed ARM64 build for Simpleperf/Perfetto profiling without disabling ART/R8.

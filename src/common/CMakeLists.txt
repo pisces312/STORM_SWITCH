@@ -273,6 +273,13 @@ if (WIN32)
     set_source_files_properties(zbic.c PROPERTIES COMPILE_FLAGS "/wd4242 /wd4244 /wd4267 /wd4018 /wd4100 /wd4127 /wd4996 /wd4701 /wd4702 /wd4706")
 endif()
 
+option(STORM_MK8D_DIAGNOSTICS "Trace Mario Kart 8 Deluxe in Android diagnostic builds" OFF)
+if(ANDROID AND STORM_MK8D_DIAGNOSTICS)
+    target_sources(common PRIVATE mk8d_trace.cpp mk8d_trace.h)
+    target_compile_definitions(common PUBLIC STORM_MK8D_DIAGNOSTICS=1)
+    target_link_libraries(common PRIVATE log)
+endif()
+
 if(ANDROID)
     # For ASharedMemory_create
     target_link_libraries(common PRIVATE android)

@@ -13,6 +13,7 @@
 #include <fmt/ranges.h>
 #include "common/assert.h"
 #include "common/logging.h"
+#include "common/mk8d_trace.h"
 #include "common/scope_exit.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
@@ -329,6 +330,12 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
                 return false;
             }
             {
+                namespace Trace = Common::Mk8dTrace;
+                Trace::Scope wait;
+                if (Trace::Enabled()) {
+                    wait.Begin(Trace::Event::Host1xWait, fence_id, target_value,
+                               host1x_syncpoint_manager.GetHostSyncpointValue(fence_id));
+                }
                 auto lk = system.StallApplication();
                 while (!system.IsShuttingDown() && system.IsPoweredOn()) {
                     if (host1x_syncpoint_manager.WaitHostFor(

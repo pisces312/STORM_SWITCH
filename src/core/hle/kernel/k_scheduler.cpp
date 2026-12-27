@@ -14,6 +14,7 @@
 #include "common/bit_util.h"
 #include "common/fiber.h"
 #include "common/logging.h"
+#include "common/mk8d_trace.h"
 #include "core/arm/arm_interface.h"
 #include "core/core.h"
 #include "core/core_timing.h"
@@ -921,6 +922,9 @@ void KScheduler::RescheduleOtherCores(KernelCore& kernel, u64 cores_needing_sche
 }
 
 void KScheduler::RescheduleCores(KernelCore& kernel, u64 core_mask) {
+    if (core_mask != 0) {
+        Common::Mk8dTrace::Point(Common::Mk8dTrace::Event::Reschedule, core_mask);
+    }
     // Send IPI
     for (size_t i = 0; i < kernel.ActiveCoreCount(); i++) {
         if (core_mask & (1ULL << i)) {

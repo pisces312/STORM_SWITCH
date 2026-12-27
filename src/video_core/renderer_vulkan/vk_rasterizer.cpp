@@ -26,6 +26,7 @@
 #include "common/compat_registry.h"
 #include "shader_recompiler/exception.h"
 #include "common/logging.h"
+#include "common/mk8d_trace.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "video_core/buffer_cache/buffer_cache.h"
@@ -1552,6 +1553,7 @@ void RasterizerVulkan::WaitForIdle() {
         driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
         driver_id == VK_DRIVER_ID_ARM_PROPRIETARY ||
         driver_id == VK_DRIVER_ID_MESA_TURNIP;
+    Common::Mk8dTrace::Point(Common::Mk8dTrace::Event::GpuWfi, driver_id, use_safe_mobile_wfi);
     scheduler.Record([event = *wfi_event, flags, use_safe_mobile_wfi](vk::CommandBuffer cmdbuf) {
         cmdbuf.SetEvent(event, flags);
         if (use_safe_mobile_wfi) {

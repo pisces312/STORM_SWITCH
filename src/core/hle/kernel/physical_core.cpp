@@ -11,6 +11,7 @@
 #if defined(__x86_64__) || defined(_M_X64)
 #include <emmintrin.h>
 #endif
+#include "common/mk8d_trace.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
 #include "core/core.h"
@@ -22,6 +23,8 @@
 #include "core/hle/kernel/svc.h"
 
 namespace Kernel {
+
+namespace Trace = Common::Mk8dTrace;
 
 PhysicalCore::PhysicalCore(KernelCore& kernel, std::size_t core_index)
     : m_core_index{core_index}
@@ -70,7 +73,9 @@ void PhysicalCore::RunThread(KernelCore& kernel, Kernel::KThread* thread) {
         interface->UnlockThread(thread);
 
         // Lock the core context.
+        Trace::Scope exit_wait{Trace::Event::ExitGuard, m_core_index, thread->GetThreadId()};
         std::scoped_lock lk{m_guard};
+        exit_wait.End();
 
         // On exit, we no longer are running.
         m_arm_interface = nullptr;
@@ -105,6 +110,7 @@ void PhysicalCore::RunThread(KernelCore& kernel, Kernel::KThread* thread) {
                 return;
             }
 
+            Trace::Scope guest_run{Trace::Event::GuestRun, m_core_index, thread->GetThreadId()};
             if (thread->GetStepState() == StepState::StepPending) {
                 hr = interface->StepThread(thread);
 
@@ -115,6 +121,7 @@ void PhysicalCore::RunThread(KernelCore& kernel, Kernel::KThread* thread) {
                 hr = interface->RunThread(thread);
             }
 
+            guest_run.End(static_cast<s64>(hr));
             ExitContext();
         }
 
@@ -266,11 +273,15 @@ bool PhysicalCore::IsInterrupted() const {
 
 void PhysicalCore::Interrupt() {
     // Lock core context.
+    Trace::Scope guard_hold;
+    Trace::Scope guard_wait{Trace::Event::InterruptGuard, m_core_index};
     std::scoped_lock lk{m_guard};
+    guard_wait.End();
 
     // Load members.
     auto* arm_interface = m_arm_interface;
     auto* thread = m_current_thread;
+    guard_hold.Begin(Trace::Event::InterruptHold, m_core_index, thread ? thread->GetThreadId() : 0);
 
     // Add interrupt flag.
     m_is_interrupted.store(true, std::memory_order_release);

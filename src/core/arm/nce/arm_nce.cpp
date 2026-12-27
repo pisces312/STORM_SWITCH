@@ -4,9 +4,11 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cerrno>
 #include <cinttypes>
 #include <memory>
 
+#include "common/mk8d_trace.h"
 #include "common/settings.h"
 #include "common/signal_chain.h"
 #include "core/arm/nce/arm_nce.h"
@@ -33,6 +35,8 @@
 #endif
 
 namespace Core {
+
+namespace Trace = Common::Mk8dTrace;
 
 namespace {
 
@@ -644,6 +648,7 @@ bool ArmNce::HandleGuestIllegalInstruction(GuestContext* guest_ctx, void* raw_in
 
 void ArmNce::LockThread(Kernel::KThread* thread) {
     auto* thread_params = &thread->GetNativeExecutionParameters();
+    Trace::Scope lock_wait{Trace::Event::NceContextLock, m_core_index, thread->GetThreadId()};
     LockThreadParameters(thread_params);
 }
 
@@ -843,21 +848,38 @@ void ArmNce::SetContext(const Kernel::Svc::ThreadContext& ctx) {
 
 void ArmNce::SignalInterrupt(Kernel::KThread* thread) {
     constexpr u64 break_loop = static_cast<u64>(HaltReason::BreakLoop);
-    if ((m_guest_ctx.esr_el1.fetch_or(break_loop) & break_loop) != 0) return;
+    const u64 guest_tid = thread->GetThreadId();
+    const u64 target_tid = static_cast<u64>(m_thread_id);
+    if ((m_guest_ctx.esr_el1.fetch_or(break_loop) & break_loop) != 0) {
+        Trace::Point(Trace::Event::NceSignal, m_core_index, target_tid, guest_tid, 1);
+        return;
+    }
 
     auto* params = &thread->GetNativeExecutionParameters();
+    Trace::Scope lock_wait{Trace::Event::NceParamLock, m_core_index, target_tid, guest_tid};
     LockThreadParameters(params);
 
     // Ensure visibility of is_running after lock acquire
     std::atomic_thread_fence(std::memory_order_acquire);
 
-    if (params->is_running) {
+    const bool is_running = params->is_running;
+    lock_wait.End(is_running);
+    if (is_running) {
         // We should signal to the running thread.
         // The running thread will unlock the thread context.
-        syscall(SYS_tkill, m_thread_id, BreakFromRunCodeSignal);
+        Trace::Scope signal{Trace::Event::NceSignal, m_core_index, target_tid, guest_tid};
+        const auto result = syscall(SYS_tkill, m_thread_id, BreakFromRunCodeSignal);
+        if (result < 0 && Trace::Enabled()) {
+            const int saved_errno = errno;
+            signal.End(-saved_errno);
+            errno = saved_errno;
+        } else {
+            signal.End(result);
+        }
     } else {
         // If the thread is no longer running, we have nothing to do.
         UnlockThreadParameters(params);
+        Trace::Point(Trace::Event::NceSignal, m_core_index, target_tid, guest_tid, 2);
     }
 }
 

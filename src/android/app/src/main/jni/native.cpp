@@ -65,6 +65,7 @@ extern "C" int __llvm_profile_write_file(void) __attribute__((weak));
 #include "common/hex_util.h"
 #include "common/fs/path_util.h"
 #include "common/logging.h"
+#include "common/mk8d_trace.h"
 #include "common/scm_rev.h"
 #include "common/scope_exit.h"
 #include "common/settings.h"
@@ -1022,6 +1023,7 @@ Core::SystemResultStatus EmulationSession::InitializeEmulation(const std::string
     }
 
     // Complete initialization.
+    Common::Mk8dTrace::Start(m_system.GetApplicationProcessProgramID());
     m_system.GPU().Start();
     m_system.GetCpuManager().OnGpuReady();
 
@@ -1041,6 +1043,7 @@ void EmulationSession::ShutdownEmulation() {
     m_shutting_down.store(true, std::memory_order_release);
     std::scoped_lock hid_lock(m_hid_lifecycle_mutex);
     std::scoped_lock lock(m_mutex);
+    SCOPE_EXIT { Common::Mk8dTrace::Stop(); };
 
     if (m_next_program_index != -1) {
         ChangeProgram(m_next_program_index);

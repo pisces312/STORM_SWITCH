@@ -22,6 +22,33 @@ Set-Location src/android
 - Notify the owner before connecting Magic8. Select the verified ADB transport from `adb devices -l`. The diagnostic package `dev.storm_switch.relWithDebInfo` installs beside `dev.storm_switch`. Both can use `/sdcard/STORM SWITCH`. Keep test configuration and caches separate where possible, or back up the shared configuration before changing it.
 - For a controlled retry, keep the firmware, game update, Turnip build, active per-game settings and cache conditions fixed. Record title-screen stalls separately from 50cc or 100cc confirmation stalls. Save the time of the A press, the screenshot and the game log before attaching NDK LLDB via `run-as`. Capture all threads, then detach and resample by host TID if the frame remains frozen. Archive those captures locally.
 
+### Capture the MK8D native trace
+
+The Android `relWithDebInfo` build enables the trace for program ID `0100152000022000`. Start the tag-filtered logcat capture before launching the game. Note the time of the A press, leave the capture running for at least 15 seconds after a stall, and save the screenshot and game log before attaching LLDB. Record whether the stall happened at the title screen or at the class selection.
+
+```powershell
+$adb = 'D:/dev/android_sdk/platform-tools/adb.exe'
+& $rtk $adb devices -l
+$transport = Read-Host 'Magic8 ADB transport ID'
+& $rtk $adb -t $transport logcat -v threadtime -v year -v usec -s StormMK8D:I > mk8d-native-trace.txt
+```
+
+Each summary uses monotonic microseconds and reports total starts and finishes, then the change in those totals since the prior summary. `last` gives the latest start as `host_tid:sequence@time(args)`. `done` gives the latest completion as `host_tid:sequence@time/result`. `pending` gives the oldest observed in-flight span past its threshold. Sequence numbers are per host thread and event. The CPU summary also shows cumulative guest entries and returns for each guest core.
+
+| Event | Arguments and result |
+| --- | --- |
+| `reschedule` | Target guest core mask in decimal |
+| `guest_run`, `exit_guard`, `irq_hold`, `context_lock` | Guest core and guest thread ID. `guest_run` returns the CPU halt-reason bits |
+| `irq_guard` | Guest core while waiting for the physical-core mutex |
+| `param_lock`, `signal` | Guest core, target Android TID, guest thread ID. Parameter-lock result is whether the thread was running. Signal result is 0 for sent, 1 for already pending, 2 for target stopped, or negative errno |
+| `dispatch`, `reply` | Audio server command ID and client guest thread ID. The third reply argument is its dispatch sequence. Results are raw Horizon codes |
+| `handler` | Audio dispatch sequence and the packed service name, also shown as text in `service=` (up to 16 bytes) |
+| `enqueue`, `submit`, `present_call` | Vulkan scheduler or frame tick. `submit` reports VkResult. A returned present call records host progress |
+| `complete`, `wfi`, `query_not_ready` | Observed GPU tick and completion path (0 timeline, 1 fence). WFI gives driver ID and mobile-path flag. Query gives driver ID, first slot and count, with the mobile-path flag in the result |
+| `cdma_enqueue`, `cdma`, `syncpt_inc`, `syncpt_wait` | CDMA enqueue gives channel, word count and queue depth. Processing gives channel, class and word count. Increment gives syncpoint ID, host value and channel. Host wait gives syncpoint ID, target and host value on entry |
+
+The sampler writes once per second, with up to two detail lines per category per sample. A detail line records a lock or signal taking at least 5 ms, IPC or graphics work taking at least 50 ms, or a failed signal or submit. `extra` and `slow_suppressed` count events omitted by the rate limit. The existing NCE signal handlers and Vulkan completion paths drive the recorded state. The sampler adds no driver polling.
+
 ## 1. Авторство Git (Commits & Authorship)
 - Все коммиты и действия Git во ВСЕХ существующих и будущих проектах ВСЕГДА должны совершаться от имени **ReiKatari**:
   - `user.name`: `ReiKatari`

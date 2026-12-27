@@ -14,6 +14,7 @@
 
 #include "video_core/renderer_vulkan/vk_query_cache.h"
 
+#include "common/mk8d_trace.h"
 #include "common/settings.h"
 #include "common/thread.h"
 #include "video_core/gpu_logging/gpu_logging.h"
@@ -27,6 +28,8 @@
 #include "video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
+
+namespace Trace = Common::Mk8dTrace;
 
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
                                          vk::CommandBuffer upload_cmdbuf) {
@@ -552,8 +555,11 @@ u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_se
         }
 
         std::scoped_lock lock{submit_mutex};
-        switch (const VkResult result = master_semaphore->SubmitQueue(
-                    cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore, signal_value)) {
+        Trace::Scope submit{Trace::Event::GpuSubmit, signal_value};
+        const VkResult result = master_semaphore->SubmitQueue(
+            cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore, signal_value);
+        submit.End(result);
+        switch (result) {
         case VK_SUCCESS:
 #if STORM_ENABLE_GPU_CALL_LOGGING
             // Log successful queue submission
@@ -581,6 +587,7 @@ u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_se
     if (chunk) {
         chunk->MarkSubmit();
     }
+    Trace::Point(Trace::Event::GpuEnqueue, signal_value);
     DispatchWork();
     return signal_value;
 }

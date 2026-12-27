@@ -11,6 +11,7 @@
 #include <thread>
 #include "common/assert.h"
 #include "common/logging.h"
+#include "common/mk8d_trace.h"
 #include "common/settings.h"
 #include "core/core.h"
 #include "core/hle/ipc.h"
@@ -126,6 +127,7 @@ void ServiceFrameworkBase::InvokeRequestTipc(HLERequestContext& ctx) {
 
 Result ServiceFrameworkBase::HandleSyncRequest(Kernel::KServerSession& session,
                                                HLERequestContext& ctx) {
+    Common::Mk8dTrace::AudioHandler(GetServiceName());
     const auto guard = LockService();
 
     Result result = ResultSuccess;

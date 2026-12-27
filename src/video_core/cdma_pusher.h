@@ -109,11 +109,7 @@ public:
     CDmaPusher() = delete;
     virtual ~CDmaPusher();
 
-    void PushEntries(ChCommandHeaderList&& entries) {
-        std::scoped_lock l{command_mutex};
-        command_lists.push_back(std::move(entries));
-        command_cv.notify_one();
-    }
+    void PushEntries(ChCommandHeaderList&& entries);
 
     void StopThread();
 
@@ -133,6 +129,7 @@ protected:
     Host1x::Control host_processor;
     std::mutex command_mutex;
     Host1x::Host1x& host1x;
+    const s32 channel_id;
     ChClassId current_class;
     std::jthread thread;
 };

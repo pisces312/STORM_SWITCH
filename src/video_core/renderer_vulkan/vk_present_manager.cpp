@@ -7,6 +7,7 @@
 #include <chrono>
 #include <thread>
 #include <boost/container/static_vector.hpp>
+#include "common/mk8d_trace.h"
 #include "common/settings.h"
 #include "common/thread.h"
 #include "core/frontend/emu_window.h"
@@ -871,6 +872,7 @@ void PresentManager::CopyToSwapchainImpl(Frame* frame) {
     }
 
     // Present
+    Common::Mk8dTrace::Scope present{Common::Mk8dTrace::Event::GpuPresent, frame->blit_tick};
     swapchain.Present(render_semaphore);
 }
 

@@ -19,6 +19,7 @@
 #include "video_core/renderer_vulkan/vk_texture_cache.h"
 #include "common/bit_util.h"
 #include "common/common_types.h"
+#include "common/mk8d_trace.h"
 #include "video_core/engines/maxwell_3d.h"
 #include "video_core/host1x/gpu_device_memory_manager.h"
 #include "video_core/query_cache/query_cache.h"
@@ -101,6 +102,8 @@ public:
                 driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
                 driver_id == VK_DRIVER_ID_ARM_PROPRIETARY ||
                 driver_id == VK_DRIVER_ID_MESA_TURNIP;
+            Common::Mk8dTrace::Point(Common::Mk8dTrace::Event::GpuQueryNotReady, driver_id, start,
+                                     size, is_mobile_driver);
             if (is_mobile_driver) {
                 const auto deadline =
                     std::chrono::steady_clock::now() + std::chrono::milliseconds(50);

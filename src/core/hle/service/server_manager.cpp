@@ -6,6 +6,7 @@
 
 #include <chrono>
 
+#include "common/mk8d_trace.h"
 #include "common/scope_exit.h"
 
 #include "core/core.h"
@@ -17,6 +18,7 @@
 #include "core/hle/kernel/k_server_port.h"
 #include "core/hle/kernel/k_server_session.h"
 #include "core/hle/kernel/k_synchronization_object.h"
+#include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/svc_results.h"
 #include "core/hle/service/hle_ipc.h"
 #include "core/hle/service/ipc_helpers.h"
@@ -24,6 +26,8 @@
 #include "core/hle/service/sm/sm.h"
 
 namespace Service {
+
+namespace Trace = Common::Mk8dTrace;
 
 enum class UserDataTag {
     Port,
@@ -433,8 +437,19 @@ Result ServerManager::CompleteSyncRequest(Session* session) {
 
     // Complete the request. We have exclusive access to this session.
     auto* server_session = static_cast<Kernel::KServerSession*>(session->GetNativeHandle());
+    // Audio's ServerManager uses its first registered service (aud:a) as its debug name.
+    const bool trace_audio = Trace::Enabled() && m_debug_name == "aud:a";
+    Trace::Scope dispatch;
+    u32 command_id{};
+    u64 client_tid{};
+    if (trace_audio) {
+        command_id = session->GetContext()->GetCommand();
+        client_tid = session->GetContext()->GetThread().GetThreadId();
+        dispatch.Begin(Trace::Event::AudioDispatch, command_id, client_tid);
+    }
     service_res =
         session->GetManager()->CompleteSyncRequest(server_session, *session->GetContext());
+    dispatch.End(service_res.raw);
 
     // If we've been deferred, we're done.
     if (session->GetContext()->GetIsDeferred()) {
@@ -447,7 +462,12 @@ Result ServerManager::CompleteSyncRequest(Session* session) {
     }
 
     // Send the reply.
+    Trace::Scope reply;
+    if (trace_audio) {
+        reply.Begin(Trace::Event::AudioReply, command_id, client_tid, dispatch.Sequence());
+    }
     res = server_session->SendReplyHLE(m_system.Kernel(), service_res == IPC::ResultSessionClosed);
+    reply.End(res.raw);
 
     // If the session has been closed, we're done.
     if (res == Kernel::ResultSessionClosed || service_res == IPC::ResultSessionClosed) {

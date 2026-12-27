@@ -7,12 +7,15 @@
 #include <thread>
 
 #include <ranges>
+#include "common/mk8d_trace.h"
 #include "common/settings.h"
 #include "video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "video_core/vulkan_common/vulkan_device.h"
 #include "video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
+
+namespace Trace = Common::Mk8dTrace;
 
 constexpr u64 FENCE_RESERVE_SIZE = 8;
 
@@ -78,6 +81,9 @@ void MasterSemaphore::Refresh() {
             }
         } while (!gpu_tick.compare_exchange_weak(this_tick, counter, std::memory_order_release,
                                                  std::memory_order_relaxed));
+        if (counter > this_tick) {
+            Trace::Point(Trace::Event::GpuComplete, counter, 0);
+        }
     } catch (const vk::Exception&) {
         const u64 fallback = current_tick.load(std::memory_order_acquire);
         gpu_tick.store(fallback, std::memory_order_release);
@@ -393,6 +399,7 @@ void MasterSemaphore::WaitThread(std::stop_token token) {
         // Waiters can have different target ticks. Waking only one can leave another waiter
         // asleep indefinitely even though gpu_tick already satisfies its predicate.
         gpu_tick.notify_all();
+        Trace::Point(Trace::Event::GpuComplete, host_tick, 1);
     }
 }
 

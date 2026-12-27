@@ -6,6 +6,7 @@
 
 #include <bit>
 
+#include "common/mk8d_trace.h"
 #include "common/thread.h"
 #include "core/core.h"
 #include "video_core/cdma_pusher.h"
@@ -19,8 +20,11 @@
 
 namespace Tegra {
 
+namespace Trace = Common::Mk8dTrace;
+
 CDmaPusher::CDmaPusher(Host1x::Host1x& host1x_, s32 id)
     : host1x{host1x_}
+    , channel_id{id}
     , current_class{ChClassId(id)}
 {
     thread = std::jthread([this](std::stop_token stop_token) {
@@ -42,6 +46,8 @@ CDmaPusher::CDmaPusher(Host1x::Host1x& host1x_, s32 id)
                 command_lists.pop_front();
             }
 
+            Trace::Scope work{Trace::Event::Host1xWork, static_cast<u64>(channel_id),
+                              u32(current_class), command_list.size()};
             size_t i = 0;
             for (const auto value : command_list) {
                 i++;
@@ -91,6 +97,15 @@ CDmaPusher::CDmaPusher(Host1x::Host1x& host1x_, s32 id)
     });
 }
 
+void CDmaPusher::PushEntries(ChCommandHeaderList&& entries) {
+    const auto words = entries.size();
+    std::scoped_lock lock{command_mutex};
+    command_lists.push_back(std::move(entries));
+    Trace::Point(Trace::Event::Host1xEnqueue, static_cast<u64>(channel_id), words,
+                 command_lists.size());
+    command_cv.notify_one();
+}
+
 void CDmaPusher::StopThread() {
     if (thread.joinable()) {
         thread.request_stop();
@@ -123,6 +138,11 @@ void CDmaPusher::ExecuteCommand(u32 method, u32 arg) {
             auto& syncpoint_manager = host1x.GetSyncpointManager();
             syncpoint_manager.IncrementGuest(syncpoint_id);
             syncpoint_manager.IncrementHost(syncpoint_id);
+            if (Trace::Enabled()) {
+                Trace::Point(Trace::Event::Host1xSyncpoint, syncpoint_id,
+                             syncpoint_manager.GetHostSyncpointValue(syncpoint_id),
+                             static_cast<u64>(channel_id));
+            }
             break;
         }
         case ThiMethod::SetMethod1:

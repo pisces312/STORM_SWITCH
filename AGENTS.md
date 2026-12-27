@@ -1,5 +1,24 @@
 # Правила разработки и публикаций для всех проектов ReiKatari
 
+## Android debugging for Issue #136
+
+- The `debug/mk8d-android` branch starts from upstream tag `20.13.0` (`5b827a0f4e`). The Windows `20.11.0` baseline (`caff90490a`) reproduced the 50cc freeze on HONOR Magic8. The same symptom was reported on the official `20.13.0` APK. The notification-channel change prevents a separate foreground-service startup crash.
+- To use a shallow checkout, run `git clone --depth 1 --single-branch --branch debug/mk8d-android https://github.com/pisces312/STORM_SWITCH.git` and add `upstream` as `https://github.com/ReiKatari/STORM_SWITCH.git`. Fetch an older baseline explicitly when needed, for example `git fetch --depth 1 upstream tag 20.11.0`.
+- Use the repository's Gradle Wrapper **8.13**, Android Gradle Plugin **8.9.1**, JDK **21**, compile SDK **36**, and NDK **28.0.13004108** (Clang 19). The Windows setup uses Android Studio's JBR **21.0.10** and SDK CMake **4.1.2**. Gradle reads the CMake version from `android.cmake.version` in `src/android/gradle.properties`. CMake 3.22.1 cannot handle `return(PROPAGATE ...)` in the dependency setup.
+- Install CMake and the NDK side by side in the Android SDK. Set `JAVA_HOME` and `ANDROID_HOME` for the current shell and run the wrapper in `src/android`. Put an SDK override in the ignored `src/android/local.properties` if needed. For a standalone CMake installation, add `cmake.dir` there and keep its version aligned with the Gradle pin.
+
+```powershell
+$rtk = 'D:/software/rtk/rtk.exe'
+$env:JAVA_HOME = 'D:/dev/AndroidStudio/jbr'
+$env:ANDROID_HOME = 'D:/dev/android_sdk'
+Set-Location src/android
+& $rtk cmd.exe /d /c 'gradlew.bat -Dorg.gradle.java.home=D:/dev/AndroidStudio/jbr :app:assembleMainlineRelWithDebInfo --console=plain --max-workers=3'
+```
+
+- Use the locally debug-signed `mainlineRelWithDebInfo` APK at `app/build/outputs/apk/mainline/relWithDebInfo/app-mainline-relWithDebInfo.apk`. Keep its matching unstripped `libyuzu-android.so` from `app/build/intermediates/cxx/RelWithDebInfo/<hash>/obj/arm64-v8a/`. Verify both ELF Build IDs with the NDK's `llvm-readelf --notes` before symbolizing any stack. Record the Git commit, APK SHA-256, and ELF Build ID together.
+- Notify the owner before connecting Magic8. Select the verified ADB transport from `adb devices -l`. The diagnostic package `dev.storm_switch.relWithDebInfo` installs beside `dev.storm_switch`. Both can use `/sdcard/STORM SWITCH`. Keep test configuration and caches separate where possible, or back up the shared configuration before changing it.
+- For a controlled retry, keep the firmware, game update, Turnip build, active per-game settings and cache conditions fixed. Record title-screen stalls separately from 50cc or 100cc confirmation stalls. Save the time of the A press, the screenshot and the game log before attaching NDK LLDB via `run-as`. Capture all threads, then detach and resample by host TID if the frame remains frozen. Archive those captures locally.
+
 ## 1. Авторство Git (Commits & Authorship)
 - Все коммиты и действия Git во ВСЕХ существующих и будущих проектах ВСЕГДА должны совершаться от имени **ReiKatari**:
   - `user.name`: `ReiKatari`

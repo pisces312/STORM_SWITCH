@@ -444,6 +444,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("${edenDir}/CMakeLists.txt")
+            version = providers.gradleProperty("android.cmake.version").get()
         }
     }
 

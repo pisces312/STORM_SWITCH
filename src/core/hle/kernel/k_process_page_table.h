@@ -77,6 +77,12 @@ public:
         R_RETURN(m_page_table.QueryInfo(out_info, out_page_info, addr));
     }
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    bool TryQueryInfoForDiagnostics(KMemoryInfo* out, KProcessAddress address) const {
+        return m_page_table.TryQueryInfoForDiagnostics(out, address);
+    }
+#endif
+
     Result QueryPhysicalAddress(Svc::lp64::PhysicalMemoryInfo* out, KProcessAddress address) {
         R_RETURN(m_page_table.QueryPhysicalAddress(out, address));
     }

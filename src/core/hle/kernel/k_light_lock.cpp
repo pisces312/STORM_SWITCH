@@ -120,6 +120,17 @@ void KLightLock::Lock() {
     }
 }
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+bool KLightLock::TryLockForDiagnostics() {
+    if (m_tag.load(std::memory_order_relaxed) != 0) {
+        return false;
+    }
+    const auto owner = reinterpret_cast<uintptr_t>(GetCurrentThreadPointer(m_kernel));
+    uintptr_t expected = 0;
+    return owner != 0 && m_tag.compare_exchange_strong(expected, owner, std::memory_order_acquire);
+}
+#endif
+
 bool KLightLock::TryLockInterruptible() {
     const uintptr_t cur_thread = uintptr_t(GetCurrentThreadPointer(m_kernel));
     KThread* cur_thread_ptr = reinterpret_cast<KThread*>(cur_thread);

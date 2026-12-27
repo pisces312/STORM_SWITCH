@@ -271,28 +271,55 @@ bool ArmNce::HandleGuestAccessFault(GuestContext* guest_ctx, void* raw_info, voi
 
     const u64 fault_addr = reinterpret_cast<u64>(info->si_addr);
     const Common::ProcessAddress addr = (fault_addr & ~Memory::YUZU_PAGEMASK);
-    auto& memory = guest_ctx->parent->m_running_thread->GetOwnerProcess()->GetMemory();
+    auto* thread = guest_ctx->parent->m_running_thread;
+    auto* process = thread->GetOwnerProcess();
+    auto& memory = process->GetMemory();
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    auto& host_ctx = static_cast<ucontext_t*>(raw_context)->uc_mcontext;
+    const u64 fault_pc = host_ctx.pc;
+#endif
 
     const auto action = memory.InvalidateNCE(addr, Memory::YUZU_PAGESIZE);
     auto next_action = Memory::NCEAccessFaultAction::Unmapped;
     // Handle accesses which split a page boundary (e.g. unaligned 128-bit vector, STP Qn, or 64-byte DC ZVA)
-    if ((fault_addr + 64) > (addr + Memory::YUZU_PAGESIZE)) {
+    const bool check_next_page = (fault_addr + 64) > (addr + Memory::YUZU_PAGESIZE);
+    if (check_next_page) {
         next_action = memory.InvalidateNCE(addr + Memory::YUZU_PAGESIZE, Memory::YUZU_PAGESIZE);
     }
 
+    const auto finish = [&]([[maybe_unused]] Trace::NceFaultPath path, bool resume_guest) {
+#if defined(STORM_MK8D_DIAGNOSTICS)
+        if (info->si_code == SEGV_ACCERR && Trace::Enabled() && process->IsApplication()) {
+            Trace::RecordNcePermissionFault(guest_ctx->parent->m_core_index, {
+                .pc = fault_pc,
+                .return_pc = host_ctx.pc,
+                .host_address = fault_addr,
+                .guest_page = GetInteger(addr) & 0x0000'ffff'ffff'ffff,
+                .guest_thread = thread->GetThreadId(),
+                .action = static_cast<u8>(action),
+                .next_action = static_cast<u8>(next_action),
+                .checked_next = check_next_page,
+                .path = path,
+                .resume_guest = resume_guest,
+            });
+        }
+#endif
+        return resume_guest;
+    };
+
     if (action == Memory::NCEAccessFaultAction::Instruction ||
         next_action == Memory::NCEAccessFaultAction::Instruction) {
-        return HandleGuestAlignmentFault(guest_ctx, raw_info, raw_context);
+        return finish(Trace::NceFaultPath::Alignment,
+                      HandleGuestAlignmentFault(guest_ctx, raw_info, raw_context));
     }
 
     if (action == Memory::NCEAccessFaultAction::Retry ||
         next_action == Memory::NCEAccessFaultAction::Retry) {
-        // We handled the access successfully and are returning to guest code.
-        return true;
+        return finish(Trace::NceFaultPath::Retry, true);
     }
 
-    // We couldn't handle the access.
-    return HandleFailedGuestFault(guest_ctx, raw_info, raw_context);
+    return finish(Trace::NceFaultPath::Failed,
+                  HandleFailedGuestFault(guest_ctx, raw_info, raw_context));
 }
 
 void ArmNce::HandleHostAlignmentFault(int sig, void* raw_info, void* raw_context) {

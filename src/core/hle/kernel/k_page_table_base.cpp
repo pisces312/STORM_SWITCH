@@ -2323,6 +2323,17 @@ Result KPageTableBase::QueryInfo(KMemoryInfo* out_info, Svc::PageInfo* out_page_
     R_RETURN(this->QueryInfoImpl(out_info, out_page_info, addr));
 }
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+bool KPageTableBase::TryQueryInfoForDiagnostics(KMemoryInfo* out, KProcessAddress address) const {
+    if (!this->Contains(address, 1) || !m_general_lock.TryLockForDiagnostics()) {
+        return false;
+    }
+    SCOPE_EXIT { m_general_lock.Unlock(); };
+    Svc::PageInfo page_info{};
+    return this->QueryInfoImpl(out, &page_info, address).IsSuccess();
+}
+#endif
+
 Result KPageTableBase::QueryPhysicalAddress(Svc::lp64::PhysicalMemoryInfo* out,
                                             KProcessAddress address) const {
     // Lock the table.

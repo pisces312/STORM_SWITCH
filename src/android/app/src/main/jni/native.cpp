@@ -1023,7 +1023,22 @@ Core::SystemResultStatus EmulationSession::InitializeEmulation(const std::string
     }
 
     // Complete initialization.
-    Common::Mk8dTrace::Start(m_system.GetApplicationProcessProgramID());
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    Common::Mk8dTrace::Start(
+        m_system.GetApplicationProcessProgramID(), m_system.ApplicationProcess(),
+        [](const void* context, u64 address, Common::Mk8dTrace::GuestFaultPage& page) {
+            const auto* process = static_cast<const Kernel::KProcess*>(context);
+            Kernel::KMemoryInfo info{};
+            if (!process || !process->GetPageTable().TryQueryInfoForDiagnostics(
+                                &info, Common::ProcessAddress{address})) {
+                return false;
+            }
+            const auto svc_info = info.GetSvcMemoryInfo();
+            page = {svc_info.base_address, svc_info.size, static_cast<u32>(svc_info.state),
+                    static_cast<u32>(svc_info.permission)};
+            return true;
+        });
+#endif
     m_system.GPU().Start();
     m_system.GetCpuManager().OnGpuReady();
 
@@ -1043,7 +1058,7 @@ void EmulationSession::ShutdownEmulation() {
     m_shutting_down.store(true, std::memory_order_release);
     std::scoped_lock hid_lock(m_hid_lifecycle_mutex);
     std::scoped_lock lock(m_mutex);
-    SCOPE_EXIT { Common::Mk8dTrace::Stop(); };
+    Common::Mk8dTrace::Stop();
 
     if (m_next_program_index != -1) {
         ChangeProgram(m_next_program_index);

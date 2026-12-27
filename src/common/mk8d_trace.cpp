@@ -4,8 +4,11 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cinttypes>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -161,6 +164,54 @@ struct CoreProgress {
     std::atomic<u64> returned{};
 };
 
+enum class FaultSlotState : u8 { Empty, Writing, Ready };
+
+struct FaultSlot {
+    std::atomic<FaultSlotState> state{};
+    std::atomic<u64> count{};
+    NcePermissionFault sample{};
+    u64 sample_us{};
+};
+
+static_assert(std::atomic<FaultSlotState>::is_always_lock_free);
+
+struct HostFaultMapping {
+    u64 start{};
+    u64 end{};
+    u64 offset{};
+    char permissions[5]{};
+};
+
+std::array<FaultSlot, CoreCount> fault_slots;
+
+std::array<HostFaultMapping, CoreCount> ReadHostFaultMappings(
+    const std::array<bool, CoreCount>& active,
+    const std::array<NcePermissionFault, CoreCount>& faults) {
+    std::array<HostFaultMapping, CoreCount> mappings{};
+    std::FILE* maps = std::fopen("/proc/self/maps", "r");
+    if (!maps) {
+        return mappings;
+    }
+
+    char line[512];
+    while (std::fgets(line, sizeof(line), maps)) {
+        HostFaultMapping region;
+        if (std::sscanf(line, "%" SCNx64 "-%" SCNx64 " %4s %" SCNx64, &region.start, &region.end,
+                        region.permissions, &region.offset) != 4) {
+            continue;
+        }
+
+        for (size_t core = 0; core < faults.size(); ++core) {
+            const u64 address = faults[core].host_address & 0x00ff'ffff'ffff'ffff;
+            if (active[core] && address >= region.start && address < region.end) {
+                mappings[core] = region;
+            }
+        }
+    }
+    std::fclose(maps);
+    return mappings;
+}
+
 std::array<Lane, MaxThreads> lanes;
 std::array<CoreProgress, CoreCount> cores;
 std::atomic<size_t> lane_count{};
@@ -196,11 +247,60 @@ void Log(const std::string& line) {
 
 struct Observer {
     u64 session;
+    const void* guest_process;
+    GuestFaultPageQuery query_guest_page;
+    std::array<u64, CoreCount> last_fault_count{};
     std::array<u64, Events.size()> last_started{};
     std::array<u64, Events.size()> last_finished{};
     std::array<std::array<u64, Events.size()>, MaxThreads> last_slow{};
 
+    void ReportNcePermissionFaults() {
+        std::array<bool, CoreCount> ready{};
+        std::array<NcePermissionFault, CoreCount> faults{};
+        std::array<u64, CoreCount> sample_times{};
+        for (size_t core = 0; core < fault_slots.size(); ++core) {
+            auto& slot = fault_slots[core];
+            if (slot.state.load(std::memory_order_acquire) == FaultSlotState::Ready) {
+                ready[core] = true;
+                faults[core] = slot.sample;
+                sample_times[core] = slot.sample_us;
+                slot.state.store(FaultSlotState::Empty, std::memory_order_release);
+            }
+        }
+        if (std::none_of(ready.begin(), ready.end(), [](bool value) { return value; })) {
+            return;
+        }
+
+        const auto host_mappings = ReadHostFaultMappings(ready, faults);
+        for (size_t core = 0; core < faults.size(); ++core) {
+            if (!ready[core]) {
+                continue;
+            }
+            const auto& fault = faults[core];
+            const auto& host = host_mappings[core];
+            GuestFaultPage guest{};
+            const bool have_guest = query_guest_page &&
+                                    query_guest_page(guest_process, fault.guest_page, guest);
+            const u64 count = fault_slots[core].count.load(std::memory_order_relaxed);
+            constexpr std::array paths{"retry", "alignment", "failed"};
+            Log(fmt::format(
+                "session={} mono_us={} nce_perm_fault core={} guest_tid={} count={} delta={} "
+                "sample_us={} pc={:#x} return_pc={:#x} fault={:#x} guest_page={:#x} "
+                "guest_perms={} guest_state={:#x} guest_range={:#x}+{:#x} "
+                "host_perms={} host_range={:#x}-{:#x} host_map_offset={:#x} "
+                "action={} next_checked={} next_action={} path={} resume_guest={}",
+                session, NowUs(), core, fault.guest_thread, count, count - last_fault_count[core],
+                sample_times[core], fault.pc, fault.return_pc, fault.host_address, fault.guest_page,
+                have_guest ? fmt::format("{:#x}", guest.permissions) : "unknown", guest.state,
+                guest.base, guest.size, host.permissions[0] ? host.permissions : "unknown",
+                host.start, host.end, host.offset, fault.action, fault.checked_next,
+                fault.next_action, paths[static_cast<size_t>(fault.path)], fault.resume_guest));
+            last_fault_count[core] = count;
+        }
+    }
+
     void Report() {
+        ReportNcePermissionFaults();
         const u64 now = NowUs();
         unsigned slow_lines = 0;
         u64 suppressed = 0;
@@ -323,12 +423,36 @@ struct Observer {
 
 } // namespace
 
-void Start(u64 program_id) {
+void RecordNcePermissionFault(size_t core, const NcePermissionFault& fault) noexcept {
+    if (core >= fault_slots.size() || active_session.load(std::memory_order_relaxed) == 0) {
+        return;
+    }
+    auto& slot = fault_slots[core];
+    slot.count.fetch_add(1, std::memory_order_relaxed);
+    auto expected = FaultSlotState::Empty;
+    if (slot.state.load(std::memory_order_relaxed) != expected ||
+        !slot.state.compare_exchange_strong(expected, FaultSlotState::Writing,
+                                            std::memory_order_acquire, std::memory_order_relaxed)) {
+        return;
+    }
+
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    slot.sample_us = static_cast<u64>(now.tv_sec) * 1'000'000 + now.tv_nsec / 1'000;
+    slot.sample = fault;
+    slot.state.store(FaultSlotState::Ready, std::memory_order_release);
+}
+
+void Start(u64 program_id, const void* guest_process, GuestFaultPageQuery query_guest_page) {
     if (program_id != Mk8dProgramId || sampler.joinable()) {
         return;
     }
 
-    // Android starts and stops one emulation session at a time. Stop runs after guest/GPU teardown.
+    // A new session starts only after the previous guest and GPU threads have been torn down.
+    for (auto& slot : fault_slots) {
+        slot.state.store(FaultSlotState::Empty, std::memory_order_relaxed);
+        slot.count.store(0, std::memory_order_relaxed);
+    }
     for (auto& lane : lanes) {
         lane.tid.store(0, std::memory_order_relaxed);
         for (auto& stats : lane.events) {
@@ -342,15 +466,19 @@ void Start(u64 program_id) {
     lane_count.store(0, std::memory_order_relaxed);
     const u64 session = ++session_number;
     try {
-        sampler = std::jthread([session](std::stop_token stop) {
+        sampler = std::jthread([session, guest_process, query_guest_page](std::stop_token stop) {
             std::mutex mutex;
             std::condition_variable_any wake;
             std::unique_lock lock{mutex};
-            Observer observer{.session = session};
-            while (!stop.stop_requested()) {
+            Observer observer{
+                .session = session,
+                .guest_process = guest_process,
+                .query_guest_page = query_guest_page,
+            };
+            do {
                 wake.wait_for(lock, stop, std::chrono::seconds{1}, [] { return false; });
                 observer.Report();
-            }
+            } while (!stop.stop_requested());
         });
     } catch (const std::system_error& error) {
         Log(fmt::format("sampler start failed: {}", error.what()));

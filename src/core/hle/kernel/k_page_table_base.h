@@ -500,6 +500,9 @@ public:
     Result SetMaxHeapSize(size_t size);
     Result QueryInfo(KMemoryInfo* out_info, Svc::PageInfo* out_page_info,
                      KProcessAddress addr) const;
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    bool TryQueryInfoForDiagnostics(KMemoryInfo* out, KProcessAddress address) const;
+#endif
     Result QueryPhysicalAddress(Svc::lp64::PhysicalMemoryInfo* out, KProcessAddress address) const;
     Result QueryStaticMapping(KProcessAddress* out, KPhysicalAddress address, size_t size) const {
         R_RETURN(this->QueryMappingImpl(out, address, size, Svc::MemoryState::Static));

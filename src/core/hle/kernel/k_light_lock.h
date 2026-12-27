@@ -16,6 +16,9 @@ public:
     explicit KLightLock(KernelCore& kernel) : m_kernel{kernel} {}
 
     void Lock();
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    [[nodiscard]] bool TryLockForDiagnostics();
+#endif
 
     /// Attempts to acquire the lock, returning false instead of silently continuing unlocked
     /// if the kernel is shutting down and a host dummy thread cannot acquire ownership.

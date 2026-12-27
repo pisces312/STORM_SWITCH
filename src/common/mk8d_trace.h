@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <string_view>
 
 #include "common/common_types.h"
@@ -32,11 +33,39 @@ enum class Event : u8 {
     Count,
 };
 
+struct GuestFaultPage {
+    u64 base;
+    u64 size;
+    u32 state;
+    u32 permissions;
+};
+
+using GuestFaultPageQuery = bool (*)(const void* process, u64 address, GuestFaultPage& page);
+
+enum class NceFaultPath : u8 { Retry, Alignment, Failed };
+
 #if defined(STORM_MK8D_DIAGNOSTICS)
+
+struct NcePermissionFault {
+    u64 pc;
+    u64 return_pc;
+    u64 host_address;
+    u64 guest_page;
+    u64 guest_thread;
+    u8 action;
+    u8 next_action;
+    bool checked_next;
+    NceFaultPath path;
+    bool resume_guest;
+};
+
+// Called from the NCE signal handler. Only copies a sample and updates lock-free counters.
+void RecordNcePermissionFault(size_t core, const NcePermissionFault& fault) noexcept;
 
 struct EventStats;
 
-void Start(u64 program_id);
+void Start(u64 program_id, const void* guest_process = nullptr,
+           GuestFaultPageQuery query_guest_page = nullptr);
 void Stop();
 bool Enabled();
 void AudioHandler(std::string_view name);
@@ -72,7 +101,7 @@ private:
 
 #else
 
-inline void Start(u64) {}
+inline void Start(u64, const void* = nullptr, GuestFaultPageQuery = nullptr) {}
 inline void Stop() {}
 inline constexpr bool Enabled() { return false; }
 inline void AudioHandler(std::string_view) {}

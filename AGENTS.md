@@ -49,6 +49,12 @@ Each summary uses monotonic microseconds and reports total starts and finishes, 
 
 The sampler writes once per second, with up to two detail lines per category per sample. A detail line records a lock or signal taking at least 5 ms, IPC or graphics work taking at least 50 ms, or a failed signal or submit. `extra` and `slow_suppressed` count events omitted by the rate limit. The existing NCE signal handlers and Vulkan completion paths drive the recorded state. The sampler adds no driver polling.
 
+### Read NCE permission faults
+
+- For the 50cc confirmation retry, select NCE. On a stall, look for `nce_perm_fault` on the same logcat tag. It emits at most one `SEGV_ACCERR` sample per guest core on each one-second tick and on shutdown. `count` and `delta` count all such faults on that core. `sample_us` is the signal sample time and `mono_us` is the time of the later permission observation.
+- `guest_perms` is the Horizon user permission mask (read 1, write 2, execute 4). `guest_state` and `guest_range` identify the memory block. `host_perms`, `host_range` and `host_map_offset` come from the containing `/proc/self/maps` entry. A busy or unavailable query gives `unknown`. Both permission observations occur outside the signal handler.
+- `action` and `next_action` are 0 for unmapped, 1 for retry and 2 for instruction emulation. The next result is in use when `next_checked=true`. `path` and `resume_guest` record the actual handler decision. Repeated samples with the same `pc` and `fault`, `path=retry`, and an unchanged `return_pc` show that execution keeps returning to the faulting instruction.
+
 ## 1. Авторство Git (Commits & Authorship)
 - Все коммиты и действия Git во ВСЕХ существующих и будущих проектах ВСЕГДА должны совершаться от имени **ReiKatari**:
   - `user.name`: `ReiKatari`

@@ -58,6 +58,33 @@ fpsimd_context* GetFloatingPointState(mcontext_t& host_ctx) {
     return reinterpret_cast<fpsimd_context*>(header);
 }
 
+bool IsWritePermissionFault(const mcontext_t& host_ctx, const siginfo_t& info) {
+    if (info.si_code != SEGV_ACCERR) {
+        return false;
+    }
+
+    // Linux puts the AArch64 syndrome in an optional record in the signal frame.
+    const auto& records = host_ctx.__reserved;
+    for (size_t offset = 0; offset + sizeof(_aarch64_ctx) <= sizeof(records);) {
+        const auto* header = reinterpret_cast<const _aarch64_ctx*>(records + offset);
+        const size_t size = header->size;
+        if (header->magic == 0 || size < 16 || size % 16 != 0 ||
+            size > sizeof(records) - offset) {
+            return false;
+        }
+        if (header->magic == ESR_MAGIC && size == sizeof(esr_context)) {
+            constexpr u64 DataAbortFromEl0 = 0x24;
+            constexpr u64 WriteNotRead = 1U << 6;
+            constexpr u64 CacheMaintenance = 1U << 8;
+            const u64 esr = reinterpret_cast<const esr_context*>(header)->esr;
+            return ((esr >> 26) & 0x3f) == DataAbortFromEl0 &&
+                   (esr & (WriteNotRead | CacheMaintenance)) == WriteNotRead;
+        }
+        offset += size;
+    }
+    return false;
+}
+
 using namespace Common::Literals;
 constexpr u32 StackSize = 128_KiB;
 
@@ -268,6 +295,7 @@ bool ArmNce::HandleGuestAlignmentFault(GuestContext* guest_ctx, void* raw_info, 
 
 bool ArmNce::HandleGuestAccessFault(GuestContext* guest_ctx, void* raw_info, void* raw_context) {
     auto* info = static_cast<siginfo_t*>(raw_info);
+    auto& host_ctx = static_cast<ucontext_t*>(raw_context)->uc_mcontext;
 
     const u64 fault_addr = reinterpret_cast<u64>(info->si_addr);
     const Common::ProcessAddress addr = (fault_addr & ~Memory::YUZU_PAGEMASK);
@@ -275,16 +303,20 @@ bool ArmNce::HandleGuestAccessFault(GuestContext* guest_ctx, void* raw_info, voi
     auto* process = thread->GetOwnerProcess();
     auto& memory = process->GetMemory();
 #if defined(STORM_MK8D_DIAGNOSTICS)
-    auto& host_ctx = static_cast<ucontext_t*>(raw_context)->uc_mcontext;
     const u64 fault_pc = host_ctx.pc;
 #endif
 
-    const auto action = memory.InvalidateNCE(addr, Memory::YUZU_PAGESIZE);
-    auto next_action = Memory::NCEAccessFaultAction::Unmapped;
+    using Action = Memory::NCEAccessFaultAction;
+    const auto action = memory.InvalidateNCE(addr, Memory::YUZU_PAGESIZE,
+                                             IsWritePermissionFault(host_ctx, *info));
+    auto next_action = Action::Unmapped;
     // Handle accesses which split a page boundary (e.g. unaligned 128-bit vector, STP Qn, or 64-byte DC ZVA)
-    const bool check_next_page = (fault_addr + 64) > (addr + Memory::YUZU_PAGESIZE);
+    const bool check_next_page = action != Action::PermissionDenied &&
+                                 (fault_addr + 64) > (addr + Memory::YUZU_PAGESIZE);
     if (check_next_page) {
-        next_action = memory.InvalidateNCE(addr + Memory::YUZU_PAGESIZE, Memory::YUZU_PAGESIZE);
+        // This is a speculative probe. The kernel only reported a fault on the first page.
+        next_action = memory.InvalidateNCE(addr + Memory::YUZU_PAGESIZE, Memory::YUZU_PAGESIZE,
+                                            false);
     }
 
     const auto finish = [&]([[maybe_unused]] Trace::NceFaultPath path, bool resume_guest) {
@@ -307,14 +339,12 @@ bool ArmNce::HandleGuestAccessFault(GuestContext* guest_ctx, void* raw_info, voi
         return resume_guest;
     };
 
-    if (action == Memory::NCEAccessFaultAction::Instruction ||
-        next_action == Memory::NCEAccessFaultAction::Instruction) {
+    if (action == Action::Instruction || next_action == Action::Instruction) {
         return finish(Trace::NceFaultPath::Alignment,
                       HandleGuestAlignmentFault(guest_ctx, raw_info, raw_context));
     }
 
-    if (action == Memory::NCEAccessFaultAction::Retry ||
-        next_action == Memory::NCEAccessFaultAction::Retry) {
+    if (action == Action::Retry || next_action == Action::Retry) {
         return finish(Trace::NceFaultPath::Retry, true);
     }
 

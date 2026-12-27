@@ -80,7 +80,7 @@ struct Memory::Impl {
         ASSERT_MSG(target >= DramMemoryMap::Base, "Out of bounds target: {:016X}",
                    GetInteger(target));
         MapPages(page_table, base / YUZU_PAGESIZE, size / YUZU_PAGESIZE, target,
-                 Common::PageType::Memory);
+                 Common::PageType::Memory, perms);
 
         if (current_page_table->fastmem_arena) {
             host_buffer->Map(GetInteger(base), GetInteger(target) - DramMemoryMap::Base, size, perms, separate_heap);
@@ -92,7 +92,7 @@ struct Memory::Impl {
         ASSERT_MSG((size & YUZU_PAGEMASK) == 0, "non-page aligned size: {:016X}", size);
         ASSERT_MSG((base & YUZU_PAGEMASK) == 0, "non-page aligned base: {:016X}", GetInteger(base));
         MapPages(page_table, base / YUZU_PAGESIZE, size / YUZU_PAGESIZE, 0,
-                 Common::PageType::Unmapped);
+                 Common::PageType::Unmapped, {});
 
         if (current_page_table->fastmem_arena) {
             host_buffer->Unmap(GetInteger(base), size, separate_heap);
@@ -110,6 +110,8 @@ struct Memory::Impl {
 
         u64 protect_bytes = 0, protect_begin = 0;
         for (u64 addr = vaddr; addr < vaddr + size; addr += YUZU_PAGESIZE) {
+            page_table.entries[addr >> YUZU_PAGEBITS].permissions.store(perms,
+                                                                        std::memory_order_relaxed);
             const Common::PageType page_type = current_page_table->entries[addr >> YUZU_PAGEBITS].ptr.Type();
             switch (page_type) {
             case Common::PageType::RasterizerCachedMemory:
@@ -536,7 +538,8 @@ struct Memory::Impl {
     }
 
     void MapPages(Common::PageTable& page_table, Common::ProcessAddress base_address, u64 size,
-                  Common::PhysicalAddress target, Common::PageType type) {
+                  Common::PhysicalAddress target, Common::PageType type,
+                  Common::MemoryPermission perms) {
         auto base = GetInteger(base_address);
 
         LOG_DEBUG(HW_Memory, "Mapping {:016X} onto {:016X}-{:016X}", GetInteger(target),
@@ -551,6 +554,7 @@ struct Memory::Impl {
 
             while (base != end) {
                 page_table.entries[base].ptr.Store(0, type);
+                page_table.entries[base].permissions.store({}, std::memory_order_relaxed);
                 page_table.entries[base].addr = 0;
                 page_table.entries[base].block = 0;
                 base += 1;
@@ -560,6 +564,7 @@ struct Memory::Impl {
             while (base != end) {
                 auto host_ptr = uintptr_t(system.DeviceMemory().GetPointer<u8>(target)) - (base << YUZU_PAGEBITS);
                 auto backing = GetInteger(target) - (base << YUZU_PAGEBITS);
+                page_table.entries[base].permissions.store(perms, std::memory_order_relaxed);
                 page_table.entries[base].ptr.Store(host_ptr, type);
                 page_table.entries[base].addr = backing;
                 page_table.entries[base].block = orig_base << YUZU_PAGEBITS;
@@ -1004,19 +1009,30 @@ void Memory::MarkRegionDebug(Common::ProcessAddress vaddr, u64 size, bool debug)
     impl->MarkRegionDebug(GetInteger(vaddr), size, debug);
 }
 
-NCEAccessFaultAction Memory::InvalidateNCE(Common::ProcessAddress vaddr, size_t size) {
+NCEAccessFaultAction Memory::InvalidateNCE(Common::ProcessAddress vaddr, size_t size,
+                                           bool is_write_fault) {
     if (GetInteger(vaddr) == 0 || size == 0) {
         return NCEAccessFaultAction::Unmapped;
     }
+    const u64 addr = GetInteger(vaddr) & 0x0000'ffff'ffff'ffff;
     [[maybe_unused]] bool mapped = true;
     [[maybe_unused]] bool rasterizer = false;
 
     u8* const ptr = impl->GetPointerImpl(
-        GetInteger(vaddr),
+        addr,
         [&] {
             mapped = false;
         },
         [&] { rasterizer = true; });
+
+    if (is_write_fault && ptr != nullptr) {
+        static_assert(std::atomic<Common::MemoryPermission>::is_always_lock_free);
+        const auto perms = impl->current_page_table->entries[addr >> YUZU_PAGEBITS]
+                               .permissions.load(std::memory_order_relaxed);
+        if (False(perms & Common::MemoryPermission::Write)) {
+            return NCEAccessFaultAction::PermissionDenied;
+        }
+    }
 
 #ifdef __ANDROID__
     if (!rasterizer && mapped) {

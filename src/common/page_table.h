@@ -14,6 +14,8 @@
 
 namespace Common {
 
+enum class MemoryPermission : u32;
+
 enum class PageType : u8 {
     /// Page is unmapped and should cause an access error.
     Unmapped,
@@ -137,7 +139,9 @@ struct PageTable {
         PageInfo ptr;
         u64 block;
         u64 addr;
-        u64 padding;
+        // Guest permissions are independent of temporary fastmem protections for GPU tracking.
+        std::atomic<MemoryPermission> permissions;
+        u32 padding;
     };
     VirtualBuffer<PageEntryData> entries;
     static_assert(sizeof(PageEntryData) == 32);

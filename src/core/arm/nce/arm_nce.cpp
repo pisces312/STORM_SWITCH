@@ -14,6 +14,9 @@
 #include "common/settings.h"
 #include "common/signal_chain.h"
 #include "core/arm/nce/arm_nce.h"
+#if defined(STORM_MK8D_DIAGNOSTICS)
+#include "core/arm/nce/control_flow_trace.h"
+#endif
 #include "core/arm/nce/interpreter_visitor.h"
 #include "core/arm/nce/patcher.h"
 #include "core/constants.h"
@@ -107,6 +110,62 @@ bool IsWriteAccessFault(const mcontext_t& host_ctx, const Memory::Memory& memory
 
 using namespace Common::Literals;
 constexpr u32 StackSize = 128_KiB;
+
+#if defined(STORM_MK8D_DIAGNOSTICS)
+bool TraceControlFlow(const Kernel::KThread& thread) {
+    return thread.GetThreadId() == Trace::ControlFlowThreadId && Trace::Enabled() &&
+           thread.GetOwnerProcess()->GetProgramId() == Trace::ProgramId;
+}
+
+bool HandleControlFlowProbe(Memory::Memory& memory, u64 trap_pc, mcontext_t& context,
+                            Kernel::KThread& thread, size_t core) {
+    // The emitter puts the displaced instruction and its guest address after the UDF.
+    const auto read_word = [&](u64 address, u32& word) {
+        const auto* bytes = memory.GetSpan(address, sizeof(word));
+        if (!bytes) {
+            return false;
+        }
+        std::memcpy(&word, bytes, sizeof(word));
+        return true;
+    };
+    u32 inst{}, pc_lo{}, pc_hi{}, site_inst{};
+    if (!read_word(trap_pc + 4, inst) || !read_word(trap_pc + 8, pc_lo) ||
+        !read_word(trap_pc + 12, pc_hi)) {
+        return false;
+    }
+    const u64 pc = (static_cast<u64>(pc_hi) << 32) | pc_lo;
+    const int target_reg = NCE::IndirectBranchRegister(inst);
+    const auto restore = NCE::DecodeLrSource(inst);
+    const bool branch = target_reg >= 0;
+    if ((!branch && restore.kind == Trace::NceFlowSource::None) || (pc & 3) != 0 ||
+        !read_word(pc, site_inst) || (site_inst & 0xfc000000) != 0x14000000 ||
+        pc + s64{NCE::SignExtend(site_inst & 0x03ffffff, 26)} * 4 !=
+            trap_pc - (branch ? 12 : 16)) {
+        return false;
+    }
+
+    if (TraceControlFlow(thread)) {
+        const bool stack = restore.kind == Trace::NceFlowSource::Stack;
+        const u64 base = stack ? (restore.reg == 31 ? context.sp : context.regs[restore.reg]) : 0;
+        Trace::RecordNceFlow({
+            .kind = branch ? Trace::NceFlowKind::Branch : Trace::NceFlowKind::Restore,
+            .core = core,
+            .pc = pc,
+            .lr = context.regs[30],
+            .sp = context.sp,
+            .target = branch ? context.regs[target_reg] : 0,
+            .slot = stack ? base + restore.slot_offset : 0,
+            .instruction = inst,
+            .source = branch ? Trace::NceFlowSource::Gpr : restore.kind,
+            .reg = branch ? static_cast<u8>(target_reg) : restore.reg,
+        });
+    }
+    // Return to the original RET/BR, or to the continuation after a completed LR restore.
+    // An invalid target still produces its real host signal and follows the normal halt path.
+    context.pc -= sizeof(u32);
+    return true;
+}
+#endif
 
 } // namespace
 
@@ -275,14 +334,28 @@ bool ArmNce::HandleFailedGuestFault(GuestContext* guest_ctx, void* raw_info, voi
         }
     }
 
-    // Set appropriate halt reason.
+    auto reason = HaltReason::DataAbort;
     if (info->si_signo == SIGILL) {
-        guest_ctx->esr_el1.fetch_or(static_cast<u64>(HaltReason::InstructionBreakpoint));
+        reason = HaltReason::InstructionBreakpoint;
     } else if (is_prefetch_abort) {
-        guest_ctx->esr_el1.fetch_or(static_cast<u64>(HaltReason::PrefetchAbort));
-    } else {
-        guest_ctx->esr_el1.fetch_or(static_cast<u64>(HaltReason::DataAbort));
+        reason = HaltReason::PrefetchAbort;
     }
+    guest_ctx->esr_el1.fetch_or(static_cast<u64>(reason));
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (TraceControlFlow(*guest_ctx->parent->m_running_thread)) {
+        Trace::RecordNceFlow({
+            .kind = Trace::NceFlowKind::Fault,
+            .core = guest_ctx->parent->m_core_index,
+            .pc = host_ctx.pc,
+            .lr = host_ctx.regs[30],
+            .sp = host_ctx.sp,
+            .target = reinterpret_cast<u64>(info->si_addr),
+            .halt_reason = static_cast<u64>(reason),
+            .signal = info->si_signo,
+            .si_code = info->si_code,
+        });
+    }
+#endif
 
     // Forcibly mark the context as locked. We are still running.
     // We may race with SignalInterrupt here:
@@ -463,6 +536,13 @@ bool ArmNce::HandleGuestIllegalInstruction(GuestContext* guest_ctx, void* raw_in
     u32 inst = 0;
     std::memcpy(&inst, reinterpret_cast<const void*>(host_ctx.pc), sizeof(u32));
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (inst == NCE::ControlFlowTrap && process->GetProgramId() == Trace::ProgramId &&
+        HandleControlFlowProbe(memory, *resolved_pc, host_ctx, *thread,
+                               guest_ctx->parent->m_core_index)) {
+        return true;
+    }
+#endif
     // Fast-path hottest unpatched MRS reads before invoking the full instruction matcher.
     if ((inst & 0xFFF00000U) == 0xD5300000U) {
         const u32 rt = inst & 0x1FU;
@@ -768,10 +848,32 @@ HaltReason ArmNce::RunThread(Kernel::KThread* thread) {
     thread_params->tpidr_el0 = m_guest_ctx.tpidr_el0;
     thread_params->tpidrro_el0 = m_guest_ctx.tpidrro_el0;
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    const u64 entry_pc = m_guest_ctx.pc;
+    const bool trace_control_flow = TraceControlFlow(*thread);
+    const auto report_halt = [&](HaltReason reason) {
+        constexpr auto exceptions =
+            HaltReason::PrefetchAbort | HaltReason::InstructionBreakpoint | HaltReason::DataAbort;
+        if (trace_control_flow && True(reason & exceptions)) {
+            Trace::RecordNceFlow({
+                .kind = Trace::NceFlowKind::Halt,
+                .core = m_core_index,
+                .pc = m_guest_ctx.pc,
+                .lr = m_guest_ctx.cpu_registers[30],
+                .sp = m_guest_ctx.sp,
+                .entry_pc = entry_pc,
+                .halt_reason = static_cast<u64>(reason),
+            });
+        }
+    };
+#endif
     // Check if we're already interrupted.
     // If we are, we can just return immediately.
     HaltReason hr = static_cast<HaltReason>(m_guest_ctx.esr_el1.exchange(0));
     if (True(hr)) {
+#if defined(STORM_MK8D_DIAGNOSTICS)
+        report_halt(hr);
+#endif
         return hr;
     }
 
@@ -816,6 +918,9 @@ HaltReason ArmNce::RunThread(Kernel::KThread* thread) {
     // Non-critical updates can happen after releasing the thread
     m_guest_ctx.tpidr_el0 = final_tpidr_el0;
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    report_halt(hr);
+#endif
     // Return the halt reason.
     return hr;
 }

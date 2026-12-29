@@ -61,7 +61,8 @@ public:
     explicit Patcher();
     explicit Patcher(std::span<const u8> text);
     ~Patcher();
-    bool PatchText(std::span<const u8> program_image, const Kernel::CodeSet::Segment& code);
+    bool PatchText(std::span<const u8> program_image, const Kernel::CodeSet::Segment& code,
+                   bool trace_control_flow = false);
     bool RelocateAndCopy(Common::ProcessAddress load_base, const Kernel::CodeSet::Segment& code, std::vector<u8>& program_image, EntryTrampolines* out_trampolines);
     std::span<const u32> RelocateRuntimeTls(s64 patch_offset, std::vector<InstructionPatch>& out_patches);
     size_t GetSectionSize() const noexcept;

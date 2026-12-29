@@ -25,7 +25,6 @@
 namespace Common::Mk8dTrace {
 namespace {
 
-constexpr u64 Mk8dProgramId = 0x0100152000022000;
 constexpr size_t MaxThreads = 128;
 constexpr size_t CoreCount = 4;
 constexpr size_t FaultSlotCount = CoreCount * 2;
@@ -165,16 +164,52 @@ struct CoreProgress {
     std::atomic<u64> returned{};
 };
 
-enum class FaultSlotState : u8 { Empty, Writing, Ready };
+enum class SlotState : u8 { Empty, Writing, Ready, Reading };
 
-struct FaultSlot {
-    std::atomic<FaultSlotState> state{};
+template <typename T>
+struct TraceSlot {
+    std::atomic<SlotState> state{};
     std::atomic<u64> count{};
-    NcePermissionFault sample{};
+    T sample{};
     u64 sample_us{};
+
+    void Record(const T& value, bool keep_latest = false) noexcept {
+        count.fetch_add(1, std::memory_order_relaxed);
+        auto expected = state.load(std::memory_order_relaxed);
+        if ((expected != SlotState::Empty && !(keep_latest && expected == SlotState::Ready)) ||
+            !state.compare_exchange_strong(expected, SlotState::Writing,
+                                           std::memory_order_acquire,
+                                           std::memory_order_relaxed)) {
+            return;
+        }
+        timespec now{};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        sample_us = static_cast<u64>(now.tv_sec) * 1'000'000 + now.tv_nsec / 1'000;
+        sample = value;
+        state.store(SlotState::Ready, std::memory_order_release);
+    }
+
+    bool Take(T& value, u64& time) noexcept {
+        auto expected = SlotState::Ready;
+        if (state.load(std::memory_order_relaxed) != expected ||
+            !state.compare_exchange_strong(expected, SlotState::Reading,
+                                           std::memory_order_acquire,
+                                           std::memory_order_relaxed)) {
+            return false;
+        }
+        value = sample;
+        time = sample_us;
+        state.store(SlotState::Empty, std::memory_order_release);
+        return true;
+    }
+
+    void Reset() noexcept {
+        state.store(SlotState::Empty, std::memory_order_relaxed);
+        count.store(0, std::memory_order_relaxed);
+    }
 };
 
-static_assert(std::atomic<FaultSlotState>::is_always_lock_free);
+static_assert(std::atomic<SlotState>::is_always_lock_free);
 
 struct HostFaultMapping {
     u64 start{};
@@ -184,7 +219,8 @@ struct HostFaultMapping {
 };
 
 // Reserve separate slots so a write sample cannot hide a subsequent repeat-limit exit.
-std::array<FaultSlot, FaultSlotCount> fault_slots;
+std::array<TraceSlot<NcePermissionFault>, FaultSlotCount> fault_slots;
+std::array<TraceSlot<NceFlowSample>, static_cast<size_t>(NceFlowKind::Count)> flow_slots;
 
 std::array<HostFaultMapping, FaultSlotCount> ReadHostFaultMappings(
     const std::array<bool, FaultSlotCount>& active,
@@ -252,6 +288,7 @@ struct Observer {
     const void* guest_process;
     GuestFaultPageQuery query_guest_page;
     std::array<u64, FaultSlotCount> last_fault_count{};
+    std::array<u64, flow_slots.size()> last_flow_count{};
     std::array<u64, Events.size()> last_started{};
     std::array<u64, Events.size()> last_finished{};
     std::array<std::array<u64, Events.size()>, MaxThreads> last_slow{};
@@ -261,13 +298,7 @@ struct Observer {
         std::array<NcePermissionFault, FaultSlotCount> faults{};
         std::array<u64, FaultSlotCount> sample_times{};
         for (size_t index = 0; index < fault_slots.size(); ++index) {
-            auto& slot = fault_slots[index];
-            if (slot.state.load(std::memory_order_acquire) == FaultSlotState::Ready) {
-                ready[index] = true;
-                faults[index] = slot.sample;
-                sample_times[index] = slot.sample_us;
-                slot.state.store(FaultSlotState::Empty, std::memory_order_release);
-            }
+            ready[index] = fault_slots[index].Take(faults[index], sample_times[index]);
         }
         if (std::none_of(ready.begin(), ready.end(), [](bool value) { return value; })) {
             return;
@@ -306,8 +337,35 @@ struct Observer {
         }
     }
 
+    void ReportNceFlow() {
+        constexpr std::array kinds{"lr_restore", "branch", "signal", "halt"};
+        constexpr std::array sources{"none", "gpr", "simd", "stack"};
+        static_assert(kinds.size() == flow_slots.size());
+        for (size_t index = 0; index < flow_slots.size(); ++index) {
+            auto& slot = flow_slots[index];
+            NceFlowSample sample{};
+            u64 sample_us{};
+            if (!slot.Take(sample, sample_us)) {
+                continue;
+            }
+            const u64 count = slot.count.load(std::memory_order_relaxed);
+            Log(fmt::format(
+                "session={} nce_control_flow event={} core={} guest_tid={} sample_us={} "
+                "pc={:#x} instruction={:#010x} lr={:#x} sp={:#x} target={:#x} "
+                "source={} reg={} slot={:#x} signal={} si_code={} halt_reason={:#x} "
+                "entry_pc={:#x} count={} delta={}",
+                session, kinds[index], sample.core, ControlFlowThreadId, sample_us, sample.pc,
+                sample.instruction, sample.lr, sample.sp, sample.target,
+                sources[static_cast<size_t>(sample.source)], sample.reg, sample.slot, sample.signal,
+                sample.si_code, sample.halt_reason, sample.entry_pc, count,
+                count - last_flow_count[index]));
+            last_flow_count[index] = count;
+        }
+    }
+
     void Report() {
         ReportNcePermissionFaults();
+        ReportNceFlow();
         const u64 now = NowUs();
         unsigned slow_lines = 0;
         u64 suppressed = 0;
@@ -435,31 +493,27 @@ void RecordNcePermissionFault(size_t core, const NcePermissionFault& fault) noex
         return;
     }
     const size_t index = core + (fault.path == NceFaultPath::RepeatLimit ? CoreCount : 0);
-    auto& slot = fault_slots[index];
-    slot.count.fetch_add(1, std::memory_order_relaxed);
-    auto expected = FaultSlotState::Empty;
-    if (slot.state.load(std::memory_order_relaxed) != expected ||
-        !slot.state.compare_exchange_strong(expected, FaultSlotState::Writing,
-                                            std::memory_order_acquire, std::memory_order_relaxed)) {
-        return;
-    }
+    fault_slots[index].Record(fault);
+}
 
-    timespec now{};
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    slot.sample_us = static_cast<u64>(now.tv_sec) * 1'000'000 + now.tv_nsec / 1'000;
-    slot.sample = fault;
-    slot.state.store(FaultSlotState::Ready, std::memory_order_release);
+void RecordNceFlow(const NceFlowSample& sample) noexcept {
+    if (active_session.load(std::memory_order_relaxed) != 0) {
+        flow_slots[static_cast<size_t>(sample.kind)].Record(sample,
+                                                           sample.kind == NceFlowKind::Restore);
+    }
 }
 
 void Start(u64 program_id, const void* guest_process, GuestFaultPageQuery query_guest_page) {
-    if (program_id != Mk8dProgramId || sampler.joinable()) {
+    if (program_id != ProgramId || sampler.joinable()) {
         return;
     }
 
     // A new session starts only after the previous guest and GPU threads have been torn down.
     for (auto& slot : fault_slots) {
-        slot.state.store(FaultSlotState::Empty, std::memory_order_relaxed);
-        slot.count.store(0, std::memory_order_relaxed);
+        slot.Reset();
+    }
+    for (auto& slot : flow_slots) {
+        slot.Reset();
     }
     for (auto& lane : lanes) {
         lane.tid.store(0, std::memory_order_relaxed);

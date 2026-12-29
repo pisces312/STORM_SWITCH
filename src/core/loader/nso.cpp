@@ -13,6 +13,7 @@
 #include "common/hex_util.h"
 #include "common/logging.h"
 #include "common/lz4_compression.h"
+#include "common/mk8d_trace.h"
 #include "common/settings.h"
 #include "common/swap.h"
 #include "common/zbic_compression.h"
@@ -271,10 +272,14 @@ std::optional<AppLoader_NSO::DecompressedModule> AppLoader_NSO::DecompressModule
                       ? &patches->operator[](patch_index)
                       : nullptr;
     if (patch && !load_into_process) {
+        bool trace_control_flow = false;
+#if defined(STORM_MK8D_DIAGNOSTICS)
+        trace_control_flow = pm && pm->GetTitleID() == Common::Mk8dTrace::ProgramId;
+#endif
         //Set module ID using build_id from the NSO header
         patch->SetModuleID(nso_header.build_id);
         // Patch SVCs and MRS calls in the guest code
-        while (!patch->PatchText(codeset.memory, code)) {
+        while (!patch->PatchText(codeset.memory, code, trace_control_flow)) {
             patch = &patches->emplace_back();
             patch->SetModuleID(nso_header.build_id);  // In case the patcher is changed for big modules, the new patcher should also have the build_id
         }

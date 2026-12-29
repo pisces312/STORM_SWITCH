@@ -7,6 +7,9 @@
 #include "common/alignment.h"
 #include "common/literals.h"
 #include "core/arm/nce/arm_nce.h"
+#if defined(STORM_MK8D_DIAGNOSTICS)
+#include "core/arm/nce/control_flow_trace.h"
+#endif
 #include "core/arm/nce/guest_context.h"
 #include "core/arm/nce/instructions.h"
 #include "core/arm/nce/patcher.h"
@@ -64,7 +67,8 @@ Patcher::Patcher(std::span<const u8> text) : c(m_patch_instructions), c_pre(m_pa
 
 Patcher::~Patcher() = default;
 
-bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet::Segment& code) {
+bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet::Segment& code,
+                       [[maybe_unused]] bool trace_control_flow) {
     // If we have patched modules but cannot reach the new module, then it needs its own patcher.
     const size_t image_size = program_image.size();
 
@@ -107,6 +111,12 @@ bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet
     const size_t split_midpoint =
         std::min<size_t>(MaxRelativeBranch - 8_MiB, (image_size / 2) + 4_MiB);
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    size_t branch_probes = 0;
+    size_t restore_probes = 0;
+    const bool probe_module = trace_control_flow && !use_split &&
+                              total_program_size + image_size < MaxRelativeBranch - 16_MiB;
+#endif
     // Loop through instructions, patching as needed.
     for (u32 i = ModuleCodeIndex; i < static_cast<u32>(text_words.size()); i++) {
         const u32 inst = text_words[i];
@@ -135,6 +145,53 @@ bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet
             return next_offset;
         };
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+        if (probe_module && static_cast<size_t>(c.offset()) < 4_MiB) {
+            using Source = Common::Mk8dTrace::NceFlowSource;
+            const int target_reg = IndirectBranchRegister(inst);
+            const auto source = DecodeLrSource(inst);
+            const auto near_return = [&] {
+                for (size_t next = i + 1; next < text_words.size() && next <= i + 12; ++next) {
+                    const u32 next_inst = text_words[next];
+                    if (next_inst == 0xd65f03c0) { // RET X30
+                        return true;
+                    }
+                    if ((next_inst & 0x7c000000) == 0x14000000 ||
+                        (next_inst & 0xfe000000) == 0xd6000000) {
+                        return false;
+                    }
+                }
+                return false;
+            };
+            const bool restore = source.kind == Source::Stack ||
+                                 (source.kind != Source::None && near_return());
+            if (target_reg >= 0 || restore) {
+                const auto offset = i * sizeof(u32);
+                curr_patch->m_branch_to_patch_relocations.push_back({c.offset(), offset});
+                if (restore) {
+                    ++restore_probes;
+                    c.dw(inst);
+                } else {
+                    ++branch_probes;
+                }
+                // The aligned path executes the original operation without touching flags.
+                oaknut::Label trap;
+                const auto reg = oaknut::WReg{restore ? 30 : target_reg};
+                c.TBNZ(reg, 0, trap);
+                c.TBNZ(reg, 1, trap);
+                if (restore) {
+                    BranchToModule(offset + sizeof(u32));
+                } else {
+                    c.dw(inst);
+                }
+                c.l(trap);
+                c.dw(ControlFlowTrap);
+                c.dw(inst);
+                WriteModulePc(offset);
+                continue;
+            }
+        }
+#endif
         // SVC
         if (auto svc = SVC{inst}; svc.Verify()) {
             bool pre_buffer = false;
@@ -213,6 +270,12 @@ bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet
     } else {
         this->mode = image_size > MaxRelativeBranch ? PatchMode::PreText : PatchMode::PostData;
     }
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (trace_control_flow) {
+        LOG_INFO(Core_ARM, "MK8D NCE probes: branches={} LR restores={} code_size={:#x}",
+                 branch_probes, restore_probes, code.size);
+    }
+#endif
     return true;
 }
 

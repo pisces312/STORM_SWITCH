@@ -8,6 +8,9 @@
 
 namespace Common::Mk8dTrace {
 
+inline constexpr u64 ProgramId = 0x0100152000022000;
+inline constexpr u64 ControlFlowThreadId = 77;
+
 enum class Event : u8 {
     Reschedule,
     GuestRun,
@@ -44,6 +47,8 @@ using GuestFaultPageQuery = bool (*)(const void* process, u64 address, GuestFaul
 
 enum class NceFaultPath : u8 { Retry, Alignment, Failed, RepeatLimit };
 
+enum class NceFlowSource : u8 { None, Gpr, Simd, Stack };
+
 #if defined(STORM_MK8D_DIAGNOSTICS)
 
 struct NcePermissionFault {
@@ -61,6 +66,27 @@ struct NcePermissionFault {
 
 // Called from the NCE signal handler. Only copies a sample and updates lock-free counters.
 void RecordNcePermissionFault(size_t core, const NcePermissionFault& fault) noexcept;
+
+enum class NceFlowKind : u8 { Restore, Branch, Fault, Halt, Count };
+
+struct NceFlowSample {
+    NceFlowKind kind;
+    size_t core;
+    u64 pc;
+    u64 lr;
+    u64 sp;
+    u64 target{};
+    u64 slot{};
+    u64 entry_pc{};
+    u64 halt_reason{};
+    u32 instruction{};
+    s32 signal{};
+    s32 si_code{};
+    NceFlowSource source{};
+    u8 reg{31};
+};
+
+void RecordNceFlow(const NceFlowSample& sample) noexcept;
 
 struct EventStats;
 

@@ -1300,6 +1300,7 @@ if (HAS_NCE)
         arm/nce/arm_nce_asm_definitions.h
         arm/nce/arm_nce.cpp
         arm/nce/arm_nce.h
+        arm/nce/control_flow_trace.h
         arm/nce/arm_nce.s
         arm/nce/guest_context.h
         arm/nce/instructions.h

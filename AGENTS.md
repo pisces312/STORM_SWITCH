@@ -55,6 +55,12 @@ The sampler writes once per second, with up to two detail lines per category per
 - `guest_perms` is the Horizon user permission mask (read 1, write 2, execute 4). `guest_state` and `guest_range` identify the memory block. `host_perms`, `host_range` and `host_map_offset` come from the containing `/proc/self/maps` entry. A busy or unavailable query gives `unknown`. Both permission observations occur outside the signal handler.
 - `action` and `next_action` are 0 for unmapped, 1 for retry, and 2 for instruction emulation. Upstream can use 0 for rejected writes to read-only pages. The next result is in use when `next_checked=true`. A repeat-limit sample reports `path=repeat_limit`, `access=unchecked`, and `action=not_run` because that branch exits before the write decoder and page action. `resume_guest` and `return_pc` report the outcome of the selected handler, including any change to the saved PC.
 
+### Read NCE control-flow faults
+
+- The Android diagnostic build adds MK8D-only NSO probes for plain `RET/BR` and common LR restores. An unaligned branch target or LR value traps to the sampler, then executes the original branch or continues after the restore. The patcher reports probe counts and caps patch growth. Regular Android builds omit these probes.
+- `nce_control_flow` samples guest thread 77. `branch` gives the original guest instruction PC and opcode, target register and value. `lr_restore` gives the instruction, LR value and source. For a stack restore, `reg=31` is SP and `slot` is the effective guest address. For register restores, `source=gpr` or `source=simd` identifies the register bank.
+- `signal` gives the real host signal and NCE's classified reason. `halt` gives the reason bits returned by NCE and the guest entry PC for that run. The sampler emits up to one line per kind per second and retains the latest LR restore and the first event of each other kind. Correlate by `sample_us`, LR and guest thread. If no branch or restore probe fires, those instructions remain unobserved.
+
 ## 1. Авторство Git (Commits & Authorship)
 - Все коммиты и действия Git во ВСЕХ существующих и будущих проектах ВСЕГДА должны совершаться от имени **ReiKatari**:
   - `user.name`: `ReiKatari`

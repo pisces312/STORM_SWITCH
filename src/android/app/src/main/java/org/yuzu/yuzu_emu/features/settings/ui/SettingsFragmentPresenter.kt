@@ -398,12 +398,11 @@ class SettingsFragmentPresenter(
             add(IntSetting.RENDERER_FRAME_SKIP.key)
             add(IntSetting.RENDERER_VSYNC.key)
             add(IntSetting.RENDERER_SCALING_FILTER.key)
-            // Issue #120: Independent sharpening applies to all window adapting filters.
+            // Issue #120 / GH-139: Independent scaling quality & sharpening apply across window adapting filters.
             add(IntSetting.FSR_SHARPENING_SLIDER.key)
-            if (isFsrScalingFilterSelected()) {
-                add(IntSetting.RENDERER_FSR2_QUALITY_MODE.key)
-            }
+            add(IntSetting.RENDERER_FSR2_QUALITY_MODE.key)
             add(IntSetting.RENDERER_ANTI_ALIASING.key)
+            add(IntSetting.OOT_ANTI_ALIASING.key)
             add(IntSetting.RENDERER_POST_PROCESSING_SHADER.key)
             add(
                 RunnableSetting(
@@ -442,6 +441,7 @@ class SettingsFragmentPresenter(
             add(IntSetting.FRAME_PACING_MODE.key)
             add(ShortSetting.CUSTOM_FPS_LIMIT.key)
             add(IntSetting.RENDERER_VRAM_USAGE_MODE.key)
+            add(IntSetting.LIMIT_SCENE_UPLOAD_MEMORY.key)
             add(BooleanSetting.USE_LRU_CACHE.key)
             add(BooleanSetting.ENABLE_FLUSH_MEMORY.key)
             if (NativeLibrary.isRunning()) {
@@ -501,6 +501,9 @@ class SettingsFragmentPresenter(
             if (org.yuzu.yuzu_emu.utils.GpuDriverHelper.isAdreno8xx()) {
                 add(BooleanSetting.SERIALIZE_ADRENO8XX_PSO.key)
             }
+            add(BooleanSetting.ENABLE_PANVK_GBUFFER_FIX.key)
+            add(BooleanSetting.ENABLE_PANVK_MAGENTA_FIX.key)
+            add(BooleanSetting.ENABLE_PANVK_FOLIAGE_FIX.key)
             add(BooleanSetting.RENDERER_ASYNCHRONOUS_GPU_EMULATION.key)
             add(BooleanSetting.RENDERER_ASYNC_PRESENTATION.key)
             add(SettingsItem.GPU_UNSWIZZLE_COMBINED)
@@ -1344,18 +1347,20 @@ class SettingsFragmentPresenter(
             add(HeaderSetting(R.string.theme_and_color))
 
             val themeMode: AbstractIntSetting = object : AbstractIntSetting {
-                override fun getInt(needsGlobal: Boolean): Int = IntSetting.THEME_MODE.getInt()
+                override fun getInt(needsGlobal: Boolean): Int =
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.normalizeThemeMode(IntSetting.THEME_MODE.getInt())
                 override fun setInt(value: Int) {
-                    IntSetting.THEME_MODE.setInt(value)
-                    IntSetting.STATIC_THEME_COLOR.setInt(value)
+                    val normalized = org.yuzu.yuzu_emu.utils.ThemeHelper.normalizeThemeMode(value)
+                    IntSetting.THEME_MODE.setInt(normalized)
+                    IntSetting.STATIC_THEME_COLOR.setInt(normalized)
                     IntSetting.THEME.setInt(0)
                     try {
                         NativeConfig.saveGlobalConfig()
                     } catch (err: Exception) { org.yuzu.yuzu_emu.utils.Log.warning("[SettingsFragmentPresenter] ${err.message ?: "error"}") }
                     try {
                         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit()
-                            .putInt(Settings.PREF_THEME_MODE, value)
-                            .putInt(Settings.PREF_STATIC_THEME_COLOR, value)
+                            .putInt(Settings.PREF_THEME_MODE, normalized)
+                            .putInt(Settings.PREF_STATIC_THEME_COLOR, normalized)
                             .apply()
                     } catch (err: Exception) { org.yuzu.yuzu_emu.utils.Log.warning("[SettingsFragmentPresenter] ${err.message ?: "error"}") }
                     settingsViewModel.setShouldRecreate(true)
@@ -1365,9 +1370,9 @@ class SettingsFragmentPresenter(
                 override val isRuntimeModifiable: Boolean = true
 
                 override fun getValueAsString(needsGlobal: Boolean): String =
-                    IntSetting.THEME_MODE.getValueAsString()
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.normalizeThemeMode(IntSetting.THEME_MODE.getInt()).toString()
 
-                override val defaultValue: Int = 3 // MIDNIGHT is Default
+                override val defaultValue: Int = org.yuzu.yuzu_emu.utils.ThemeHelper.DEFAULT_THEME_MODE // STORM DAY is Default
                 override fun reset() {
                     IntSetting.THEME_MODE.setInt(defaultValue)
                     IntSetting.STATIC_THEME_COLOR.setInt(defaultValue)
@@ -1391,6 +1396,60 @@ class SettingsFragmentPresenter(
                     titleId = R.string.change_theme_mode,
                     choicesId = R.array.staticThemeNames,
                     valuesId = R.array.staticThemeValues
+                )
+            )
+
+            val accentColorSetting: AbstractIntSetting = object : AbstractIntSetting {
+                override fun getInt(needsGlobal: Boolean): Int =
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.getSelectedAccentIndex()
+
+                override fun setInt(value: Int) {
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.setSelectedAccentIndex(value)
+                    settingsViewModel.setShouldRecreate(true)
+                }
+
+                override val key: String = Settings.PREF_ACCENT_COLOR
+                override val isRuntimeModifiable: Boolean = true
+                override val defaultValue: Int = 0
+                override fun getValueAsString(needsGlobal: Boolean): String = getInt(needsGlobal).toString()
+                override fun reset() {
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.setSelectedAccentIndex(defaultValue)
+                    settingsViewModel.setShouldRecreate(true)
+                }
+            }
+            add(
+                SingleChoiceSetting(
+                    accentColorSetting,
+                    titleId = R.string.accent_color_title,
+                    choicesId = R.array.accentColorNames,
+                    valuesId = R.array.accentColorValues
+                )
+            )
+
+            val uiFontSetting: AbstractIntSetting = object : AbstractIntSetting {
+                override fun getInt(needsGlobal: Boolean): Int =
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.getSelectedUiFontIndex()
+
+                override fun setInt(value: Int) {
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.setSelectedUiFontIndex(value)
+                    settingsViewModel.setShouldRecreate(true)
+                }
+
+                override val key: String = Settings.PREF_UI_FONT
+                override val isRuntimeModifiable: Boolean = true
+                override val defaultValue: Int = 0
+                override fun getValueAsString(needsGlobal: Boolean): String = getInt(needsGlobal).toString()
+                override fun reset() {
+                    org.yuzu.yuzu_emu.utils.ThemeHelper.setSelectedUiFontIndex(defaultValue)
+                    settingsViewModel.setShouldRecreate(true)
+                }
+            }
+            add(
+                SingleChoiceSetting(
+                    uiFontSetting,
+                    titleId = R.string.ui_font_title,
+                    choicesId = R.array.uiFontNames,
+                    valuesId = R.array.uiFontValues
                 )
             )
 

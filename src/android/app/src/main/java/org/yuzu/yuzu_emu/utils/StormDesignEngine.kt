@@ -89,7 +89,7 @@ object StormDesignEngine {
     fun applyToActivity(activity: Activity) {
         runCatching {
             val design = getDesignStyle()
-            val themeIndex = runCatching { IntSetting.THEME_MODE.getInt() }.getOrDefault(3)
+            val themeIndex = runCatching { ThemeHelper.getThemeModeSafe() }.getOrDefault(ThemeHelper.DEFAULT_THEME_MODE)
             val window = activity.window ?: return
 
             if (!activity.javaClass.name.contains("EmulationActivity", ignoreCase = true)) {
@@ -105,7 +105,7 @@ object StormDesignEngine {
                         styleViewHierarchy(
                             decor,
                             getDesignStyle(),
-                            runCatching { IntSetting.THEME_MODE.getInt() }.getOrDefault(3)
+                            runCatching { ThemeHelper.getThemeModeSafe() }.getOrDefault(ThemeHelper.DEFAULT_THEME_MODE)
                         )
                     }
                 }
@@ -120,7 +120,7 @@ object StormDesignEngine {
             val window = dialog.window ?: return
             val decor = window.decorView
             val design = getDesignStyle()
-            val themeIndex = runCatching { IntSetting.THEME_MODE.getInt() }.getOrDefault(3)
+            val themeIndex = runCatching { ThemeHelper.getThemeModeSafe() }.getOrDefault(ThemeHelper.DEFAULT_THEME_MODE)
             styleViewHierarchy(decor, design, themeIndex)
             decor.post {
                 runCatching {
@@ -135,7 +135,7 @@ object StormDesignEngine {
     fun applyToViewTree(root: View, context: Context? = null) {
         runCatching {
             val design = getDesignStyle()
-            val themeIndex = runCatching { IntSetting.THEME_MODE.getInt() }.getOrDefault(3)
+            val themeIndex = runCatching { ThemeHelper.getThemeModeSafe() }.getOrDefault(ThemeHelper.DEFAULT_THEME_MODE)
             styleViewHierarchy(root, design, themeIndex)
         }
     }
@@ -169,7 +169,9 @@ object StormDesignEngine {
     }
 
     private fun styleViewHierarchy(root: View, design: Int, themeIndex: Int) {
-        val signature = (design shl 8) or (themeIndex and 0xFF)
+        val accentIdx = ThemeHelper.getSelectedAccentIndex()
+        val fontIdx = ThemeHelper.getSelectedUiFontIndex()
+        val signature = (design shl 16) or ((themeIndex and 0xFF) shl 8) or ((accentIdx and 0x0F) shl 4) or (fontIdx and 0x0F)
         if (root.getTag(R.id.tag_storm_design_applied) != signature) {
             root.setTag(R.id.tag_storm_design_applied, signature)
             styleSingleView(root, design)
@@ -199,18 +201,44 @@ object StormDesignEngine {
             is MaterialCardView -> styleCard(view, design, idName)
             is MaterialSwitch -> styleSwitch(view)
             is SwitchCompat -> styleSwitchCompat(view)
-            is CheckBox -> styleCompoundTint(view)
+            is CheckBox -> styleCheckBox(view)
             is RadioButton -> styleCompoundTint(view)
             is Slider -> styleSlider(view)
             is MaterialButton -> styleButton(view, design)
             is TextInputLayout -> styleTextInputLayout(view, design)
             is Chip -> styleChip(view, design)
             is EditText -> styleEditText(view, design)
+            is android.widget.TextView -> styleTextViewFont(view)
         }
     }
 
+    private fun styleTextViewFont(tv: android.widget.TextView) {
+        val fontIdx = ThemeHelper.getSelectedUiFontIndex()
+        if (fontIdx > 0) {
+            val baseTf = ThemeHelper.getUiTypeface(tv.context) ?: return
+            val style = tv.typeface?.style ?: android.graphics.Typeface.NORMAL
+            tv.setTypeface(baseTf, style)
+        }
+        val txt = tv.text?.toString()?.trim() ?: ""
+        if (txt.endsWith(":") && txt.length in 2..42) {
+            val baseTf = tv.typeface ?: android.graphics.Typeface.DEFAULT
+            tv.setTypeface(baseTf, android.graphics.Typeface.BOLD)
+        }
+    }
+
+    private fun activeAccentColor(context: Context): Int {
+        val idx = ThemeHelper.getSelectedAccentIndex()
+        return if (idx > 0) ThemeHelper.getAccentColor(idx)
+        else resolveColor(context, com.google.android.material.R.attr.colorPrimary, ThemeHelper.getAccentColor(0))
+    }
+
+    private fun activeJewelTopColor(context: Context): Int {
+        val idx = ThemeHelper.getSelectedAccentIndex()
+        return ThemeHelper.getJewelTopColor(idx)
+    }
+
     private fun buildAccentStateList(context: Context): android.content.res.ColorStateList {
-        val primary = resolveColor(context, com.google.android.material.R.attr.colorPrimary, 0xFF8B5CF6.toInt())
+        val primary = activeAccentColor(context)
         val outline = resolveColor(context, com.google.android.material.R.attr.colorOutline, 0xFF64748B.toInt())
         return android.content.res.ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked)),
@@ -220,7 +248,7 @@ object StormDesignEngine {
 
     private fun styleSwitch(sw: MaterialSwitch) {
         val ctx = sw.context
-        val primary = resolveColor(ctx, com.google.android.material.R.attr.colorPrimary, 0xFF8B5CF6.toInt())
+        val primary = activeAccentColor(ctx)
         val surfaceVar = resolveColor(ctx, com.google.android.material.R.attr.colorSurfaceVariant, 0xFF1E293B.toInt())
         val onPrimary = resolveColor(ctx, com.google.android.material.R.attr.colorOnPrimary, Color.WHITE)
         val outline = resolveColor(ctx, com.google.android.material.R.attr.colorOutline, 0xFF64748B.toInt())
@@ -231,7 +259,7 @@ object StormDesignEngine {
 
     private fun styleSwitchCompat(sw: SwitchCompat) {
         val ctx = sw.context
-        val primary = resolveColor(ctx, com.google.android.material.R.attr.colorPrimary, 0xFF8B5CF6.toInt())
+        val primary = activeAccentColor(ctx)
         val surfaceVar = resolveColor(ctx, com.google.android.material.R.attr.colorSurfaceVariant, 0xFF1E293B.toInt())
         val outline = resolveColor(ctx, com.google.android.material.R.attr.colorOutline, 0xFF64748B.toInt())
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked))
@@ -239,13 +267,27 @@ object StormDesignEngine {
         sw.thumbTintList = android.content.res.ColorStateList(states, intArrayOf(primary, outline))
     }
 
+    private fun styleCheckBox(checkBox: CheckBox) {
+        // Law 72: Keep crisp #FFFFFF checkmark vector in res/drawable/btn_storm_checkbox.xml untinted.
+        androidx.core.widget.CompoundButtonCompat.setButtonTintList(checkBox, null)
+        checkBox.buttonTintList = null
+        if (checkBox is com.google.android.material.checkbox.MaterialCheckBox) {
+            checkBox.isUseMaterialThemeColors = false
+            checkBox.buttonIconTintList = null
+        }
+    }
+
     private fun styleCompoundTint(btn: android.widget.CompoundButton) {
+        if (btn is CheckBox) {
+            styleCheckBox(btn)
+            return
+        }
         btn.buttonTintList = buildAccentStateList(btn.context)
     }
 
     private fun styleSlider(slider: Slider) {
         val ctx = slider.context
-        val primary = resolveColor(ctx, com.google.android.material.R.attr.colorPrimary, 0xFF8B5CF6.toInt())
+        val primary = activeAccentColor(ctx)
         val surfaceVar = resolveColor(ctx, com.google.android.material.R.attr.colorSurfaceVariant, 0xFF334155.toInt())
         val cslPrimary = android.content.res.ColorStateList.valueOf(primary)
         slider.trackActiveTintList = cslPrimary
@@ -270,14 +312,17 @@ object StormDesignEngine {
             resolveColor(context, com.google.android.material.R.attr.colorSurface, 0xFF161E2E.toInt())
         )
 
-        // Zero border-stroke glow across all designs
-        card.strokeWidth = 0
+        // STORM HYPER VELVET 2.0.0: Thin 1dp crisp visible faceted bevel + compact 9dp radius
+        val outlineCol = resolveColor(context, com.google.android.material.R.attr.colorOutline, 0xFF392F63.toInt())
+        val isDay = ThemeHelper.isLightTheme()
+        card.strokeWidth = (1f * density).roundToInt().coerceAtLeast(1)
+        card.strokeColor = if (isDay) setAlpha(outlineCol, 0x70) else setAlpha(Color.WHITE, 0x38)
 
         when (design) {
             DESIGN_HYPERION_GLASS_3D -> {
-                card.radius = 14f * density
-                card.cardElevation = 4f * density
-                card.setCardBackgroundColor(setAlpha(surfaceContainer, 0xEC))
+                card.radius = 9f * density
+                card.cardElevation = 3f * density
+                card.setCardBackgroundColor(setAlpha(surfaceContainer, 0xF5))
             }
             DESIGN_CYBER_DECK_TACTILE -> {
                 card.radius = 6f * density
@@ -323,14 +368,32 @@ object StormDesignEngine {
         val context = button.context
         val density = context.resources.displayMetrics.density
 
-        // Zero faceted/glowing border stroke on all buttons
-        button.strokeWidth = 0
+        // STORM HYPER VELVET 2.0.0: Compact 7dp radius, thin 1dp subtle bevel, harmonized #FFFFFF primary fg
+        val outlineCol = resolveColor(context, com.google.android.material.R.attr.colorOutline, 0xFF392F63.toInt())
+        val isDay = ThemeHelper.isLightTheme()
+        button.strokeWidth = (1f * density).roundToInt().coerceAtLeast(1)
+        button.strokeColor = android.content.res.ColorStateList.valueOf(
+            if (isDay) setAlpha(outlineCol, 0x80) else setAlpha(Color.WHITE, 0x38)
+        )
         button.insetTop = 0
         button.insetBottom = 0
+        if (ThemeHelper.getSelectedUiFontIndex() > 0) {
+            ThemeHelper.getUiTypeface(context)?.let { tf ->
+                button.setTypeface(tf, button.typeface?.style ?: android.graphics.Typeface.BOLD)
+            }
+        }
+        val bgTint = button.backgroundTintList?.defaultColor ?: Color.TRANSPARENT
+        if (bgTint != Color.TRANSPARENT && Color.alpha(bgTint) > 200) {
+            val luma = 0.299 * Color.red(bgTint) + 0.587 * Color.green(bgTint) + 0.114 * Color.blue(bgTint)
+            if (luma > 155.0 && !isDay) {
+                button.backgroundTintList = android.content.res.ColorStateList.valueOf(activeJewelTopColor(context))
+                button.setTextColor(Color.WHITE)
+            }
+        }
 
         when (design) {
             DESIGN_HYPERION_GLASS_3D -> {
-                button.cornerRadius = (12f * density).roundToInt()
+                button.cornerRadius = (7f * density).roundToInt()
                 button.elevation = 2f * density
             }
             DESIGN_CYBER_DECK_TACTILE -> {
@@ -358,11 +421,12 @@ object StormDesignEngine {
         val context = layout.context
         val density = context.resources.displayMetrics.density
 
-        val radius = 12f * density
+        val radius = 7f * density
+        val strokePx = (1f * density).roundToInt().coerceAtLeast(1)
         layout.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
         layout.setBoxCornerRadii(radius, radius, radius, radius)
-        layout.boxStrokeWidth = 0
-        layout.boxStrokeWidthFocused = 0
+        layout.boxStrokeWidth = strokePx
+        layout.boxStrokeWidthFocused = (1.5f * density).roundToInt().coerceAtLeast(strokePx)
 
         var insideCard = false
         var p = layout.parent
@@ -389,9 +453,9 @@ object StormDesignEngine {
         val context = chip.context
         val density = context.resources.displayMetrics.density
 
-        chip.chipStrokeWidth = 0f
+        chip.chipStrokeWidth = 1f * density
         when (design) {
-            DESIGN_HYPERION_GLASS_3D -> chip.chipCornerRadius = 12f * density
+            DESIGN_HYPERION_GLASS_3D -> chip.chipCornerRadius = 7f * density
             DESIGN_CYBER_DECK_TACTILE -> chip.chipCornerRadius = 6f * density
             DESIGN_AURORA_QUANTUM -> chip.chipCornerRadius = 18f * density
             DESIGN_ORBITAL_SPATIAL_UI -> chip.chipCornerRadius = 14f * density

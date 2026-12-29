@@ -28,6 +28,7 @@ namespace {
 constexpr u64 Mk8dProgramId = 0x0100152000022000;
 constexpr size_t MaxThreads = 128;
 constexpr size_t CoreCount = 4;
+constexpr size_t FaultSlotCount = CoreCount * 2;
 constexpr u64 SlowLockUs = 5'000;
 constexpr u64 SlowWorkUs = 50'000;
 constexpr unsigned SlowLinesPerGroup = 2;
@@ -182,12 +183,13 @@ struct HostFaultMapping {
     char permissions[5]{};
 };
 
-std::array<FaultSlot, CoreCount> fault_slots;
+// Reserve separate slots so a write sample cannot hide a subsequent repeat-limit exit.
+std::array<FaultSlot, FaultSlotCount> fault_slots;
 
-std::array<HostFaultMapping, CoreCount> ReadHostFaultMappings(
-    const std::array<bool, CoreCount>& active,
-    const std::array<NcePermissionFault, CoreCount>& faults) {
-    std::array<HostFaultMapping, CoreCount> mappings{};
+std::array<HostFaultMapping, FaultSlotCount> ReadHostFaultMappings(
+    const std::array<bool, FaultSlotCount>& active,
+    const std::array<NcePermissionFault, FaultSlotCount>& faults) {
+    std::array<HostFaultMapping, FaultSlotCount> mappings{};
     std::FILE* maps = std::fopen("/proc/self/maps", "r");
     if (!maps) {
         return mappings;
@@ -201,10 +203,10 @@ std::array<HostFaultMapping, CoreCount> ReadHostFaultMappings(
             continue;
         }
 
-        for (size_t core = 0; core < faults.size(); ++core) {
-            const u64 address = faults[core].host_address & 0x00ff'ffff'ffff'ffff;
-            if (active[core] && address >= region.start && address < region.end) {
-                mappings[core] = region;
+        for (size_t index = 0; index < faults.size(); ++index) {
+            const u64 address = faults[index].host_address & 0x00ff'ffff'ffff'ffff;
+            if (active[index] && address >= region.start && address < region.end) {
+                mappings[index] = region;
             }
         }
     }
@@ -249,21 +251,21 @@ struct Observer {
     u64 session;
     const void* guest_process;
     GuestFaultPageQuery query_guest_page;
-    std::array<u64, CoreCount> last_fault_count{};
+    std::array<u64, FaultSlotCount> last_fault_count{};
     std::array<u64, Events.size()> last_started{};
     std::array<u64, Events.size()> last_finished{};
     std::array<std::array<u64, Events.size()>, MaxThreads> last_slow{};
 
     void ReportNcePermissionFaults() {
-        std::array<bool, CoreCount> ready{};
-        std::array<NcePermissionFault, CoreCount> faults{};
-        std::array<u64, CoreCount> sample_times{};
-        for (size_t core = 0; core < fault_slots.size(); ++core) {
-            auto& slot = fault_slots[core];
+        std::array<bool, FaultSlotCount> ready{};
+        std::array<NcePermissionFault, FaultSlotCount> faults{};
+        std::array<u64, FaultSlotCount> sample_times{};
+        for (size_t index = 0; index < fault_slots.size(); ++index) {
+            auto& slot = fault_slots[index];
             if (slot.state.load(std::memory_order_acquire) == FaultSlotState::Ready) {
-                ready[core] = true;
-                faults[core] = slot.sample;
-                sample_times[core] = slot.sample_us;
+                ready[index] = true;
+                faults[index] = slot.sample;
+                sample_times[index] = slot.sample_us;
                 slot.state.store(FaultSlotState::Empty, std::memory_order_release);
             }
         }
@@ -272,30 +274,35 @@ struct Observer {
         }
 
         const auto host_mappings = ReadHostFaultMappings(ready, faults);
-        for (size_t core = 0; core < faults.size(); ++core) {
-            if (!ready[core]) {
+        for (size_t index = 0; index < faults.size(); ++index) {
+            if (!ready[index]) {
                 continue;
             }
-            const auto& fault = faults[core];
-            const auto& host = host_mappings[core];
+            const auto& fault = faults[index];
+            const auto& host = host_mappings[index];
             GuestFaultPage guest{};
             const bool have_guest = query_guest_page &&
                                     query_guest_page(guest_process, fault.guest_page, guest);
-            const u64 count = fault_slots[core].count.load(std::memory_order_relaxed);
-            constexpr std::array paths{"retry", "alignment", "failed"};
+            const u64 count = fault_slots[index].count.load(std::memory_order_relaxed);
+            const bool repeat_limit = fault.path == NceFaultPath::RepeatLimit;
+            constexpr std::array paths{"retry", "alignment", "failed", "repeat_limit"};
             Log(fmt::format(
                 "session={} mono_us={} nce_perm_fault core={} guest_tid={} count={} delta={} "
-                "sample_us={} pc={:#x} return_pc={:#x} fault={:#x} guest_page={:#x} "
+                "sample_us={} access={} pc={:#x} return_pc={:#x} fault={:#x} guest_page={:#x} "
                 "guest_perms={} guest_state={:#x} guest_range={:#x}+{:#x} "
                 "host_perms={} host_range={:#x}-{:#x} host_map_offset={:#x} "
                 "action={} next_checked={} next_action={} path={} resume_guest={}",
-                session, NowUs(), core, fault.guest_thread, count, count - last_fault_count[core],
-                sample_times[core], fault.pc, fault.return_pc, fault.host_address, fault.guest_page,
+                session, NowUs(), index % CoreCount, fault.guest_thread, count,
+                count - last_fault_count[index], sample_times[index],
+                repeat_limit ? "unchecked" : "write", fault.pc, fault.return_pc,
+                fault.host_address, fault.guest_page,
                 have_guest ? fmt::format("{:#x}", guest.permissions) : "unknown", guest.state,
                 guest.base, guest.size, host.permissions[0] ? host.permissions : "unknown",
-                host.start, host.end, host.offset, fault.action, fault.checked_next,
+                host.start, host.end, host.offset,
+                repeat_limit ? "not_run" : fmt::to_string(static_cast<unsigned>(fault.action)),
+                fault.checked_next,
                 fault.next_action, paths[static_cast<size_t>(fault.path)], fault.resume_guest));
-            last_fault_count[core] = count;
+            last_fault_count[index] = count;
         }
     }
 
@@ -424,10 +431,11 @@ struct Observer {
 } // namespace
 
 void RecordNcePermissionFault(size_t core, const NcePermissionFault& fault) noexcept {
-    if (core >= fault_slots.size() || active_session.load(std::memory_order_relaxed) == 0) {
+    if (core >= CoreCount || active_session.load(std::memory_order_relaxed) == 0) {
         return;
     }
-    auto& slot = fault_slots[core];
+    const size_t index = core + (fault.path == NceFaultPath::RepeatLimit ? CoreCount : 0);
+    auto& slot = fault_slots[index];
     slot.count.fetch_add(1, std::memory_order_relaxed);
     auto expected = FaultSlotState::Empty;
     if (slot.state.load(std::memory_order_relaxed) != expected ||

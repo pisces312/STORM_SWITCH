@@ -42,7 +42,7 @@ struct GuestFaultPage {
 
 using GuestFaultPageQuery = bool (*)(const void* process, u64 address, GuestFaultPage& page);
 
-enum class NceFaultPath : u8 { Retry, Alignment, Failed };
+enum class NceFaultPath : u8 { Retry, Alignment, Failed, RepeatLimit };
 
 #if defined(STORM_MK8D_DIAGNOSTICS)
 

@@ -1870,7 +1870,8 @@ jstring Java_org_yuzu_yuzu_1emu_utils_GpuDriverHelper_getGpuModel(JNIEnv *env, j
             eglDestroyContext(display, context);
             eglDestroySurface(display, surface);
             return out;
-        } catch (...) {
+        } catch (const std::exception& e) {
+            LOG_WARNING(Frontend, "EGL GPU model probe failed: {}", e.what());
             return {};
         }
     };
@@ -1950,8 +1951,6 @@ jstring Java_org_yuzu_yuzu_1emu_utils_GpuDriverHelper_getGpuModel(JNIEnv *env, j
         }
     } catch (const std::exception& e) {
         LOG_WARNING(Frontend, "Failed to query GPU model: {}", e.what());
-    } catch (...) {
-        LOG_WARNING(Frontend, "Failed to query GPU model with unknown exception");
     }
 
     return cache_and_return(std::move(model_name));
@@ -2255,9 +2254,6 @@ jstring Java_org_yuzu_yuzu_1emu_NativeLibrary_getCpuSummary(JNIEnv* env, jobject
         return Common::Android::ToJString(env, result);
     } catch (const std::exception& e) {
         LOG_WARNING(Frontend, "Failed to collect CPU summary: {}", e.what());
-        return Common::Android::ToJString(env, "Unknown");
-    } catch (...) {
-        LOG_WARNING(Frontend, "Failed to collect CPU summary with unknown exception");
         return Common::Android::ToJString(env, "Unknown");
     }
 }
@@ -3121,7 +3117,7 @@ JNIEXPORT jobjectArray JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_getAllUsers
     manager.ResetUserSaveFile();
 
     if (manager.GetUserCount() == 0) {
-        manager.CreateNewUser(Common::UUID::MakeRandom(), "Eden");
+        manager.CreateNewUser(Common::UUID::MakeRandom(), "STORM");
         manager.WriteUserSaveFile();
     }
 
@@ -3309,8 +3305,30 @@ JNIEXPORT jboolean JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_saveUserImage(
         jstring juuid,
         jstring jimagePath) {
     const auto uuid_string = Common::Android::GetJString(env, juuid);
+    if (uuid_string.empty() || uuid_string.size() > 64 ||
+        uuid_string.find("..") != std::string::npos ||
+        uuid_string.find('/') != std::string::npos ||
+        uuid_string.find('\\') != std::string::npos) {
+        return false;
+    }
+    for (const char ch : uuid_string) {
+        const bool is_hex_or_hyphen =
+            (ch >= '0' && ch <= '9') ||
+            (ch >= 'a' && ch <= 'f') ||
+            (ch >= 'A' && ch <= 'F') ||
+            ch == '-';
+        if (!is_hex_or_hyphen) {
+            return false;
+        }
+    }
     const auto uuid = Common::UUID{uuid_string};
+    if (uuid.IsInvalid()) {
+        return false;
+    }
     const auto image_source = Common::Android::GetJString(env, jimagePath);
+    if (image_source.empty()) {
+        return false;
+    }
 
     const auto dest_path = Common::FS::GetEdenPath(Common::FS::EdenPath::NANDDir) /
         fmt::format("system/save/8000000000000010/su/avators/{}.jpg", uuid.FormattedString());
@@ -3338,7 +3356,7 @@ JNIEXPORT void JNICALL Java_org_yuzu_yuzu_1emu_NativeLibrary_reloadProfiles(
 
     // create a default user if non exist
     if (manager.GetUserCount() == 0) {
-        manager.CreateNewUser(Common::UUID::MakeRandom(), "Eden");
+        manager.CreateNewUser(Common::UUID::MakeRandom(), "STORM");
         manager.WriteUserSaveFile();
     }
 

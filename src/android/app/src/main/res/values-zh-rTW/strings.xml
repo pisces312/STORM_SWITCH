@@ -153,15 +153,15 @@
     <string name="multiplayer_address_unbanned">位址已解封</string>
     <string name="multiplayer_kick_member">踢出成員</string>
     <string name="multiplayer_password">密碼</string>
-    <string name="multiplayer_joining">正在加入…</string>
-    <string name="multiplayer_creating">正在建立…</string>
+    <string name="multiplayer_joining">正在加入...</string>
+    <string name="multiplayer_creating">正在建立...</string>
     <string name="multiplayer_room_name">房間名稱</string>
     <string name="multiplayer_max_players_value">最大玩家數：%d</string>
     <string name="multiplayer_chat">聊天</string>
     <string name="multiplayer_more_options">更多選項</string>
     <string name="chat">聊天</string>
     <string name="clear">清除</string>
-    <string name="type_message">輸入訊息…</string>
+    <string name="type_message">輸入訊息...</string>
     <string name="send_message">傳送訊息</string>
     <string name="multiplayer_moderation">管理</string>
     <string name="multiplayer_moderation_title">封鎖名單</string>
@@ -180,7 +180,7 @@
     <string name="multiplayer_hide_full_rooms">隱藏滿員房間</string>
     <string name="multiplayer_hide_empty_rooms">隱藏空房間</string>
     <string name="multiplayer_tap_refresh_to_check_again">點擊重新整理以重試</string>
-    <string name="multiplayer_search_public_lobbies">搜尋房間…</string>
+    <string name="multiplayer_search_public_lobbies">搜尋房間...</string>
     <string name="multiplayer_preferred_game_name">首選遊戲</string>
     <string name="multiplayer_lobby_type">大廳類型</string>
     <string name="multiplayer_room_name_error">長度需為3-20個字元</string>
@@ -301,8 +301,8 @@
     <string name="manage_save_data_description">導入/導出遊戲的儲存資料\n\n壓縮檔中首個子資料夾名稱必須為遊戲 ID</string>
     <string name="import_save_warning">導入儲存資料</string>
     <string name="import_save_warning_description">這將會以提供的檔案覆寫現有的該遊戲儲存資料，您確定要繼續嗎？</string>
-    <string name="save_files_importing">正在導入儲存資料…</string>
-    <string name="save_files_exporting">正在導出儲存資料…</string>
+    <string name="save_files_importing">正在導入儲存資料...</string>
+    <string name="save_files_exporting">正在導出儲存資料...</string>
     <string name="save_file_imported_success">已成功導入</string>
     <string name="save_file_invalid_zip_structure">無效的儲存目錄結構</string>
     <string name="save_file_invalid_zip_structure_description">首個子資料夾名稱必須為遊戲 ID</string>
@@ -320,7 +320,7 @@
     <string name="share_gpu_log_missing">找不到 GPU 日誌檔案</string>
     <string name="install_game_content">安裝遊戲內容</string>
     <string name="install_game_content_description">安裝遊戲更新或 DLC</string>
-    <string name="installing_game_content">正在安裝內容…</string>
+    <string name="installing_game_content">正在安裝內容...</string>
     <string name="install_game_content_failure">安裝檔案至 NAND 時發生錯誤</string>
     <string name="install_game_content_failure_description">請確保內容有效並且 prod.keys 檔案已安裝</string>
     <string name="install_game_content_failure_base">為避免產生衝突，無法直接安裝遊戲本體</string>
@@ -391,8 +391,8 @@
     <string name="build">組建版本</string>
     <string name="user_data">使用者資料</string>
     <string name="user_data_description">導入/導出所有應用程式資料。\n\n導入使用者資料時，現有的使用者資料將被取代！\n\n直接從 Citron 導入使用者資料可能會出現問題，建議手動導入所有所需資料。</string>
-    <string name="exporting_user_data">正在導出使用者資料…</string>
-    <string name="importing_user_data">正在導入使用者資料…</string>
+    <string name="exporting_user_data">正在導出使用者資料...</string>
+    <string name="importing_user_data">正在導入使用者資料...</string>
     <string name="invalid_yuzu_backup">無效的 STORM SWITCH 備份</string>
     <string name="user_data_export_success">使用者資料導出成功</string>
     <string name="user_data_import_success">使用者資料導入成功</string>
@@ -591,8 +591,8 @@
 
     <!-- Miscellaneous -->
     <string name="slider_default">預設</string>
-    <string name="loading">正在載入…</string>
-    <string name="shutting_down">正在關閉…</string>
+    <string name="loading">正在載入...</string>
+    <string name="shutting_down">正在關閉...</string>
     <string name="reset_setting_confirmation">要將此設定重設回預設值嗎？</string>
     <string name="reset_to_default">重設為預設值</string>
     <string name="reset_to_default_description">重設所有進階設定</string>
@@ -630,7 +630,7 @@
     <string name="select_gpu_driver_error">選擇的驅動程式無效</string>
     <string name="driver_already_installed">驅動程式已安裝</string>
     <string name="system_gpu_driver">系統 GPU 驅動程式</string>
-    <string name="installing_driver">正在安裝驅動程式…</string>
+    <string name="installing_driver">正在安裝驅動程式...</string>
 
     <!-- GPU driver fetcher -->
     <string name="show_releases">顯示版本</string>
@@ -644,8 +644,8 @@
     <string name="driver_failed_title">驅動程式安裝失敗</string>
     <string name="failed_install_driver">無法安裝 %1$s 驅動程式，您的系統支援此驅動程式嗎？</string>
     <string name="driver_empty">下載驅動程式失敗，請檢查您的網路連線</string>
-    <string name="downloading">下載中…</string>
-    <string name="installing">安裝中…</string>
+    <string name="downloading">下載中...</string>
+    <string name="installing">安裝中...</string>
     <string name="latest">最新</string>
     <string name="recommended_driver">推薦驅動程式：</string>
     <string name="gpu_model">GPU型號</string>
@@ -716,7 +716,7 @@
     <!-- \"cheats/" "romfs/" and \"exefs/ should not be translated -->
     <string name="invalid_directory_description">請確保您選取的目錄包含 cheats/、romfs/ 或 exefs/ 資料夾，然後再試一次。</string>
     <string name="addon_installed_successfully">附加元件已成功安裝</string>
-    <string name="verifying_content">正在驗證內容…</string>
+    <string name="verifying_content">正在驗證內容...</string>
     <string name="content_install_notice">內容安裝通知</string>
     <string name="content_install_notice_description">此附加元件與您選擇的遊戲不相容，確定要繼續安裝嗎？</string>
     <string name="confirm_uninstall">確認刪除</string>
@@ -967,7 +967,7 @@
     <string name="add_cheat">添加金手指</string>
     <string name="auto_optimization_apply">套用此配置</string>
     <string name="auto_optimization_mode_normal">均衡（推薦）</string>
-    <string name="downloading_cheats">正在下載線上金手指資料庫…</string>
+    <string name="downloading_cheats">正在下載線上金手指資料庫...</string>
     <string name="auto_optimization_mode_normal_desc" formatted="false">畫質、流暢度與穩定性的完美平衡。1X（720p/1080p）、FSR 85%、FXAA、均衡柵欄。</string>
     <string name="auto_optimization_mode_accurate">畫質 / 精確</string>
     <string name="auto_optimization_mode_accurate_desc">頂級畫質表現，1.5X/1X 解析度、安全 DMA、嚴格 GPU 柵欄、SMAA、16x 各向異性過濾。</string>
@@ -1045,7 +1045,7 @@
     <string name="auto_correction_applied_toast">已成功套用散熱與 FPS 提升設定檔</string>
     <string name="auto_correction_reset_toast">已將設定還原為預設設定檔</string>
     <string name="auto_correction_no_profile">目前已啟用通用高效能設定檔</string>
-    <string name="auto_correction_issues_content">• 高 GPU 熱負載：高解析度渲染會使 SoC 升溫超過 40°C\n• 熱降頻：裝置溫度超過 40°C 時會觸發 SoC 時脈調節，導致 FPS 降至 30 以下\n• 記憶體匯流排飽和：未壓縮的 ASTC 紋理會增加 DRAM 頻寬佔用與發熱量\n• 管線停滯：反應式清除與嚴格同步會阻塞渲染執行緒</string>
+    <string name="auto_correction_issues_content">- 高 GPU 熱負載：高解析度渲染會使 SoC 升溫超過 40°C\n- 熱降頻：裝置溫度超過 40°C 時會觸發 SoC 時脈調節，導致 FPS 降至 30 以下\n- 記憶體匯流排飽和：未壓縮的 ASTC 紋理會增加 DRAM 頻寬佔用與發熱量\n- 管線停滯：反應式清除與嚴格同步會阻塞渲染執行緒</string>
     <string name="auto_correction_recommendations_content">解析度：0.75X (540p / 810p) (可降低 SoC 溫度 4-6°C 並提升 FPS)\n ASTC 重新壓縮：未壓縮 (最高紋理畫質且無紋理遺失)\n GPU 時序：加速 (消除 GPU 指令延遲並維持穩定 30+ FPS)\n 反應式清除：停用 (降低 GPU 負載與微卡頓)\n Host MMU 模擬：啟用 (以最低發熱量發揮最高 CPU 效能)\n 節能散熱模式與步調控制：啟用 (防止 SoC 熱降頻峰值)\n 非等向性過濾：預設 (消除多餘的紋理取樣額外開銷)</string>
     <string name="storage_permission">所有檔案存取權限 (必要)</string>
     <string name="storage_permission_description">授予管理所有檔案的權限，以建立並使用共用的 STORM SWITCH 目錄</string>
@@ -1102,7 +1102,7 @@
     <string name="lossless_scaling_locked_description">遊戲執行期間無法變更 Lossless.dll。</string>
     <string name="lossless_scaling_remove_unavailable">沒有可移除的項目</string>
     <string name="lossless_scaling_remove_unavailable_description">尚未安裝 Lossless.dll。</string>
-    <string name="lossless_scaling_installing">正在準備畫格生成著色器…</string>
+    <string name="lossless_scaling_installing">正在準備畫格生成著色器...</string>
     <string name="lossless_scaling_install_success">Lossless.dll 安裝成功</string>
     <string name="lossless_scaling_install_failed">無法安裝 Lossless.dll</string>
     <string name="error_lossless_copy_failed">無法複製選取的檔案。</string>
@@ -1119,7 +1119,7 @@
     <string name="about_fork_title">Eden 專案分支</string>
     <string name="about_fork_description">STORM SWITCH 是專注於效能的 Eden 模擬器分支版本。整合了專屬的 ARM64 NCE 最佳化、自訂 GPU 驅動程式管理 (Turnip/Mesa)、完整的 GameBanana 模組支援、TitleDB 中繼資料整合，以及 10 種專屬 STORM 主題。</string>
     <string name="special_thanks_title">Special Thanks與Acknowledgements</string>
-    <string name="special_thanks_description">• Eden Project與Team - original project與core emulator foundation\n• Yuzu與Citra Teams - groundbreaking emulation codebase\n• Ryujinx Team - invaluable reverse engineering與Switch HLE research\n• Skyline / Strato Team - ARM64 NCE and Android performance techniques\n• Mesa, Freedreno與Turnip Teams - open-source Vulkan driver development\n• Global open-source emulation contributors</string>
+    <string name="special_thanks_description">- Eden Project與Team - original project與core emulator foundation\n- Yuzu與Citra Teams - groundbreaking emulation codebase\n- Ryujinx Team - invaluable reverse engineering與Switch HLE research\n- Skyline / Strato Team - ARM64 NCE and Android performance techniques\n- Mesa, Freedreno與Turnip Teams - open-source Vulkan driver development\n- Global open-source emulation contributors</string>
     <string name="astc_recompression">ASTC 紋理重新壓縮</string>
     <string name="astc_recompression_description" formatted="false">即時將 ASTC 紋理重新壓縮為 BC1、BC3 或 BC5 格式，可減少 50-80% 的 RAM 與 VRAM 使用量。</string>
     <string name="astc_recompression_uncompressed">未壓縮 (最高畫質 / 最高 RAM 佔用)</string>
@@ -1283,22 +1283,14 @@
     <string name="enable_folder_button_description">顯示新增遊戲資料夾的按鈕</string>
     <string name="enable_qlaunch_button">QLaunch</string>
     <string name="enable_qlaunch_button_description">顯示啟動 QLaunch 的按鈕</string>
-    <string name="theme_storm_dark">STORM DARK (深色賽博)</string>
-    <string name="theme_storm_night">STORM NIGHT (純黑 OLED)</string>
-    <string name="theme_storm_day">紫色</string>
-    <string name="theme_storm_midnight">藍色</string>
-    <string name="theme_storm_matrix">STORM MATRIX (矩陣綠)</string>
-    <string name="theme_storm_cyberpunk">青色</string>
-    <string name="theme_storm_fantasy">STORM FANTASY (皇家金)</string>
-    <string name="theme_storm_warhammer_40k">STORM WARHAMMER 40K (帝國哥德)</string>
     <string name="eden_theme">STORM NIGHT (預設)</string>
     <string name="green">STORM NEON (霓虹)</string>
     <string name="search">搜尋</string>
     <string name="gamebanana_mods">GameBanana 模組</string>
     <string name="gamebanana_mods_description">從 GameBanana 瀏覽並下載社群模組</string>
-    <string name="gamebanana_search_hint">在 GameBanana 上搜尋模組…</string>
+    <string name="gamebanana_search_hint">在 GameBanana 上搜尋模組...</string>
     <string name="gamebanana_no_mods">找不到此遊戲的模組</string>
-    <string name="gamebanana_downloading">正在下載模組…</string>
+    <string name="gamebanana_downloading">正在下載模組...</string>
     <string name="gamebanana_install_success">模組安裝成功！</string>
     <string name="gamebanana_install_error">模組安裝失敗</string>
     <string name="gamebanana_author">作者：%1$s</string>
@@ -1306,7 +1298,7 @@
     <string name="gamebanana_download_button">下載並安裝</string>
     <string name="gamebanana_install_manual">手動安裝模組</string>
     <string name="gamebanana_install_manual_description">選擇包含模組的 ZIP 壓縮檔，以解壓縮並整理至 load 資料夾</string>
-    <string name="gamebanana_installing_manual">正在解壓縮並整理模組結構…</string>
+    <string name="gamebanana_installing_manual">正在解壓縮並整理模組結構...</string>
     <string name="gamebanana_manual_success">模組「%1$s」已成功安裝，並可於附加內容中使用！</string>
     <string name="gamebanana_manual_error">無法從選取的壓縮檔安裝模組</string>
     <string name="gamebanana_manual_source_zip">選擇 ZIP 壓縮檔</string>
@@ -1603,7 +1595,7 @@
     <string name="storm_sync_toast_identical">存檔內容完全相同</string>
     <string name="storm_sync_conflict_game_fmt">遊戲: %1$s [%2$s]</string>
     <string name="storm_sync_conflict_date_fmt">Date與time: %1$s</string>
-    <string name="storm_sync_conflict_size_fmt">資料大小: %1$s • 檔案數: %2$d</string>
+    <string name="storm_sync_conflict_size_fmt">資料大小: %1$s - 檔案數: %2$d</string>
     <string name="storm_sync_toast_download_ok">存檔下載成功！</string>
     <string name="storm_sync_toast_download_err">下載存檔失敗</string>
     <string name="storm_sync_toast_upload_ok">已成功將存檔傳送至遠端裝置！</string>
@@ -1638,7 +1630,7 @@
     <string name="storm_world_btn_downloaded">已下載</string>
     <string name="storm_world_btn_download_short">下載</string>
     <string name="storm_world_btn_connecting">連線中...</string>
-    <string name="storm_world_btn_downloading">下載中…</string>
+    <string name="storm_world_btn_downloading">下載中...</string>
     <string name="storm_world_empty_games">找不到遊戲</string>
     <string name="storm_world_sort_az_short">名稱 A-Z</string>
     <string name="storm_world_sort_za_short">名稱 Z-A</string>
@@ -1683,7 +1675,7 @@
     <string name="storm_dl_connecting_target_fmt">正在連線至下載伺服器 (%1$s)...</string>
     <string name="storm_dl_err_empty_body">伺服器回應為空</string>
     <string name="storm_dl_stats_line1_total_fmt">已下載: %1$s MB / %2$s MB (%3$d%%)</string>
-    <string name="storm_dl_stats_line2_eta_fmt">速度: %1$s MB/s • 預估剩餘: %2$d 分 %3$d 秒</string>
+    <string name="storm_dl_stats_line2_eta_fmt">速度: %1$s MB/s - 預估剩餘: %2$d 分 %3$d 秒</string>
     <string name="storm_dl_stats_line1_nototal_fmt">已下載: %1$s MB</string>
     <string name="storm_dl_stats_line2_speed_fmt">速度: %1$s MB/s</string>
     <string name="storm_dl_reconnecting_fmt">正在重新連線 (%1$s)。第 %2$d 次嘗試，共 %3$d 次...</string>
@@ -1691,7 +1683,7 @@
     <string name="storm_dl_stats_error_long_fmt">下載錯誤: %1$s</string>
     <string name="storm_dl_completed">遊戲下載成功！</string>
     <string name="storm_dl_interrupted_resume">下載已中斷。請點選「繼續」。</string>
-    <string name="storm_dl_subtext_speed_eta_fmt">%1$s MB/s • 預估剩餘: %2$d 分</string>
+    <string name="storm_dl_subtext_speed_eta_fmt">%1$s MB/s - 預估剩餘: %2$d 分</string>
     <string name="storm_dl_progress_pct_fmt">正在下載: %1$d%%</string>
     <string name="storm_dl_game_fallback">遊戲</string>
     <string name="auto_opt_detected_hw">偵測到的硬體</string>
@@ -1827,7 +1819,7 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="online_tools_err_all_sources">無法從可用來源下載檔案</string>
     <string name="online_tools_err_install_fmt">安裝錯誤: %1$s</string>
     <string name="online_tools_toast_err_fmt">線上安裝失敗: %1$s</string>
-    <string name="online_tools_item_subtitle_fmt">檔案: %1$s • 大小: %2$s</string>
+    <string name="online_tools_item_subtitle_fmt">檔案: %1$s - 大小: %2$s</string>
     <string name="translator_quick_subtitle">快速翻譯控制選單</string>
     <string name="translator_quick_now_title">立即翻譯螢幕畫面</string>
     <string name="translator_quick_now_desc">即時擷取畫面並疊加顯示譯文</string>
@@ -1912,25 +1904,25 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="sysinfo_sec_cpu"> 處理器 (CPU / SOC)</string>
     <string name="sysinfo_sec_gpu">GRAPHICS (GPU與VULKAN)</string>
     <string name="sysinfo_sec_ram">系統記憶體 (RAM)</string>
-    <string name="sysinfo_lbl_manufacturer">• 製造商: </string>
-    <string name="sysinfo_lbl_model">• 型號: </string>
-    <string name="sysinfo_lbl_product">• 產品: </string>
-    <string name="sysinfo_lbl_abi">• ABI 架構: </string>
-    <string name="sysinfo_lbl_android_ver">• Android 版本: </string>
-    <string name="sysinfo_lbl_sec_patch">• 安全性更新修補程式: </string>
-    <string name="sysinfo_lbl_build_id">• 版本號碼: </string>
-    <string name="sysinfo_lbl_soc_platform">• SoC 平台: </string>
-    <string name="sysinfo_lbl_processor">• 處理器: </string>
-    <string name="sysinfo_lbl_arch_arm64">• 架構: ARM64-v8a / 64 位元核心</string>
-    <string name="sysinfo_lbl_gpu_model">• GPU 型號: </string>
-    <string name="sysinfo_lbl_driver_ver">• 驅動程式版本: </string>
-    <string name="sysinfo_lbl_frame_gen">• 畫格生成: </string>
+    <string name="sysinfo_lbl_manufacturer">- 製造商: </string>
+    <string name="sysinfo_lbl_model">- 型號: </string>
+    <string name="sysinfo_lbl_product">- 產品: </string>
+    <string name="sysinfo_lbl_abi">- ABI 架構: </string>
+    <string name="sysinfo_lbl_android_ver">- Android 版本: </string>
+    <string name="sysinfo_lbl_sec_patch">- 安全性更新修補程式: </string>
+    <string name="sysinfo_lbl_build_id">- 版本號碼: </string>
+    <string name="sysinfo_lbl_soc_platform">- SoC 平台: </string>
+    <string name="sysinfo_lbl_processor">- 處理器: </string>
+    <string name="sysinfo_lbl_arch_arm64">- 架構: ARM64-v8a / 64 位元核心</string>
+    <string name="sysinfo_lbl_gpu_model">- GPU 型號: </string>
+    <string name="sysinfo_lbl_driver_ver">- 驅動程式版本: </string>
+    <string name="sysinfo_lbl_frame_gen">- 畫格生成: </string>
     <string name="sysinfo_val_supported">支援</string>
     <string name="sysinfo_val_not_supported">不支援</string>
-    <string name="sysinfo_lbl_status">• 狀態: </string>
-    <string name="sysinfo_lbl_total_ram">• 總 RAM 容量: </string>
-    <string name="sysinfo_lbl_avail_ram">• 可用 RAM 容量: </string>
-    <string name="sysinfo_lbl_low_mem_thresh">• 低記憶體臨界值: </string>
+    <string name="sysinfo_lbl_status">- 狀態: </string>
+    <string name="sysinfo_lbl_total_ram">- 總 RAM 容量: </string>
+    <string name="sysinfo_lbl_avail_ram">- 可用 RAM 容量: </string>
+    <string name="sysinfo_lbl_low_mem_thresh">- 低記憶體臨界值: </string>
     <string name="emulation_cooling_paused_title">遊戲已暫停 - 正在為裝置降溫</string>
     <string name="emulation_cooling_temp_default">溫度: --°C -&gt; 目標: 36.5°C</string>
     <string name="emulation_cooling_chipset_unloaded">已解除晶片組負載 (&lt; 1 W)</string>
@@ -1943,7 +1935,7 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="emulation_hud_gpu">顯示核心:</string>
     <string name="emulation_hud_ram">記憶體:</string>
     <string name="quick_settings_subtitle">動態圖形與效能微調</string>
-    <string name="game_badge_update_avail_fmt">%1$s • 有可用更新</string>
+    <string name="game_badge_update_avail_fmt">%1$s - 有可用更新</string>
     <string name="game_badge_dlc_count_fmt">擴充內容 (DLC): %1$d</string>
     <string name="release_dl_mirror_fmt">正在透過鏡像站 %1$d 下載...</string>
     <string name="release_dl_progress_mb_fmt">下載中: %1$s / %2$s MB</string>
@@ -2019,8 +2011,6 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="apply_driver_positive">套用</string>
     <string name="apply_driver_negative">稍後</string>
 
-    <string name="theme_storm_elemental">STORM ELEMENTAL (元素烈焰)</string>
-    <string name="theme_storm_flagship">STORM (旗艦版)</string>
     <string name="auto_opt_dialog_title">硬體自動設定最佳化</string>
     <string name="auto_opt_dialog_subtitle">智慧硬體效能分析與最佳化</string>
     <string name="auto_opt_telemetry_title">硬體運作狀態遙測</string>
@@ -2115,11 +2105,11 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="auto_60fps_unlock_description">在支援的遊戲中自動解鎖 60 幀率</string>
     <string name="auto_aspect_ratio_patch">自動畫面比例修補</string>
     <string name="auto_aspect_ratio_patch_description">自動將渲染畫面調整為寬螢幕或超寬螢幕比例</string>
-    <string name="storm_prof_presets_count_default">內建預設: 4 • 自訂: 0</string>
+    <string name="storm_prof_presets_count_default">內建預設: 4 - 自訂: 0</string>
     <string name="save_state_slot_restored_success">存檔槽 %1$d 已從備份成功還原！</string>
     <string name="save_state_slot_restore_error">存檔槽還原失敗: %1$s</string>
     <string name="save_state_undo_action">復原</string>
-    <string name="save_state_slot_empty_undo_available">空白 • 可復原（長按卡片）</string>
+    <string name="save_state_slot_empty_undo_available">空白 - 可復原（長按卡片）</string>
     <string name="save_state_restore_slot_title">還原存檔槽 %1$d</string>
     <string name="save_state_restore_slot_message">是否要從備份 (.undo.bak) 還原存檔槽 %1$d？</string>
     <string name="save_state_restore_button">還原</string>
@@ -2264,7 +2254,7 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="save_state_load_failed">欄位 %1$d 為空或已損毀</string>
     <string name="save_state_confirm_delete">確定要刪除欄位 %1$d 的即時存檔嗎？</string>
     <string name="update">更新</string>
-    <string name="storm_checking_updates">正在檢查更新…</string>
+    <string name="storm_checking_updates">正在檢查更新...</string>
     <string name="storm_up_to_date_fmt">您已安裝最新版本 (%1$s)</string>
     <string name="profile_empty_state">尚無已儲存的設定檔\n點選「儲存設定檔」以建立</string>
     <string name="barrier_feedback_loops_description">改善《Unravel Two》等遊戲中透明度與深度回饋特效的算繪效果</string>
@@ -2274,7 +2264,7 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="tier_high_midrange">高階級</string>
     <string name="tier_midrange">中階級</string>
     <string name="tier_budget">入門級</string>
-    <string name="auto_opt_hw_summary">動態狀態 • NCE • 反應式清除 • CPU 核心綁定 • 快速 GPU 時間</string>
+    <string name="auto_opt_hw_summary">動態狀態 - NCE - 反應式清除 - CPU 核心綁定 - 快速 GPU 時間</string>
     <string name="freedreno_reset_recommended">重設為建議值</string>
     <string name="freedreno_reset_recommended_desc">將所有 Freedreno 偵錯變數重設為最高效能預設值</string>
     <string name="freedreno_reset_done_toast">Freedreno 設定已重設為建議預設值</string>
@@ -2284,8 +2274,8 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="tab_driver_panvk">PanVK (Mali / Immortalis)</string>
     <string name="tab_driver_qualcomm">Qualcomm 專有驅動</string>
     <string name="install_storm_driver_10">下載 STORM DRIVER 13.0.0</string>
-    <string name="storm_driver_10_recommendation">GPU：%1$s • 建議：%2$s</string>
-    <string name="storm_driver_downloading">正在下載 STORM DRIVER 13.0.0…</string>
+    <string name="storm_driver_10_recommendation">GPU：%1$s - 建議：%2$s</string>
+    <string name="storm_driver_downloading">正在下載 STORM DRIVER 13.0.0...</string>
     <string name="storm_folder_picker_title">選擇資料夾</string>
     <string name="storm_folder_picker_select_current">選擇此資料夾</string>
     <string name="storm_folder_picker_system_saf">系統選取器</string>
@@ -2295,7 +2285,7 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="storm_folder_picker_empty">裡面沒有子資料夾 - 請點選下方的「選擇此資料夾」以使用此目錄。</string>
     <string name="storm_folder_picker_grant_permission">授予「所有檔案存取權限」以檢視根儲存空間中的資料夾</string>
     <string name="storm_folder_picker_grant_btn">授予權限</string>
-    <string name="storm_folder_picker_stats_games">%1$d 個資料夾 • %2$d 個遊戲檔案</string>
+    <string name="storm_folder_picker_stats_games">%1$d 個資料夾 - %2$d 個遊戲檔案</string>
     <string name="storm_folder_picker_stats_folders">%1$d 個子資料夾</string>
     <string name="storm_folder_picker_select_multiple">選擇資料夾 (%1$d)</string>
     <string name="storm_folder_picker_add_current">+ 目前資料夾</string>
@@ -2476,7 +2466,7 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="conflict_frame_gen_pacing_msg">開啟幀生成時關閉了垂直同步或解除幀率限制：光流運動向量估算將變得不穩定。</string>
     <string name="conflict_high_resolution_mobile_title">行動端顯示記憶體負載過高</string>
     <string name="conflict_high_resolution_mobile_msg">在行動裝置上使用 3x 及以上解析度縮放會導致過熱降頻與記憶體不足閃退。</string>
-    <string name="auto_opt_preview_astc_bc3">GPU • BC3 壓縮</string>
+    <string name="auto_opt_preview_astc_bc3">GPU - BC3 壓縮</string>
     <string name="auto_opt_preview_astc_hw">GPU（硬體）</string>
     <string name="auto_opt_preview_no_aa">關閉反鋸齒</string>
     <string name="auto_opt_preview_normal">標準</string>
@@ -2514,7 +2504,7 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="time_hours_ago_fmt">%1$d 小時前</string>
     <string name="time_yesterday">昨天</string>
     <string name="overlay_ram_label">記憶體</string>
-    <string name="gamebanana_mod_stats_fmt">下載量：%1$d • 喜歡：%2$d • 瀏覽數：%3$d</string>
+    <string name="gamebanana_mod_stats_fmt">下載量：%1$d - 喜歡：%2$d - 瀏覽數：%3$d</string>
     <string name="game_fix_key_gpu_accuracy">GPU 精確度</string>
     <string name="game_fix_key_disk_shader_cache">磁碟著色器快取</string>
     <string name="game_fix_key_async_presentation">非同步呈現</string>
@@ -2669,11 +2659,11 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="nx2_dlss_mode_balanced">平衡（時間域）</string>
     <string name="nx2_dlss_mode_performance">效能（空間域）</string>
     <string name="nx2_cpu_topology">Nintendo Switch 2 CPU 拓撲</string>
-    <string name="nx2_cpu_topology_description">選擇 Switch 1 與 Switch 2 模擬 CPU 核心數（自動將匹配對應主機配置）。</string>
+    <string name="nx2_cpu_topology_description">選擇 Switch 1 與 Switch 2 的模擬 CPU 核心拓撲（自動採用主機預設；8 核心會在 Switch 1 上安全套用核心遮罩）。</string>
     <string name="nx2_cpu_topology_auto">自動</string>
     <string name="nx2_cpu_topology_switch1_4core">Switch 1（4 核）</string>
     <string name="nx2_cpu_topology_switch2_6core">Switch 2（6 核）</string>
-    <string name="nx2_cpu_topology_switch2_8core">Switch 2（8 核）</string>
+    <string name="nx2_cpu_topology_switch2_8core">8 核心（Switch 1 與 Switch 2）</string>
     <string name="button_layout">實體控制器按鍵配置</string>
     <string name="button_layout_description">在不影響選單導覽的情況下，覆寫遊戲中 A、B、X 與 Y 鍵的自動廠商偵測。</string>
     <string name="button_layout_auto">自動（依控制器 ID）</string>
@@ -2694,7 +2684,6 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="frame_skip">跳幀</string>
     <string name="frame_skip_description">0 會繪製每一幀。設為 1 至 3 可在保留寫入記憶體繪製的前提下跳過中間幀以提升速度。</string>
     <string name="fast_forward_toggle">快轉</string>
-    <string name="theme_storm_gothic">STORM GOTHIC (暗黑哥德)</string>
 
     <!-- STORM SWITCH 20.8.0 -->
     <string name="menu_section_game_saves">遊戲與存檔</string>
@@ -2792,4 +2781,40 @@ Atmosphere DMNT VM 金手指引擎: 啟用中 (60Hz / I-Cache Sync)</string>
     <string name="bcn_patching_auto">自動</string>
     <string name="bcn_patching_native_driver">原生驅動</string>
     <string name="bcn_patching_software_decode">軟體解碼</string>
+    <string name="accent_color_title">主題強調色</string>
+    <string name="ui_font_title">介面字體</string>
+    <string name="accent_violet">紫羅蘭</string>
+    <string name="accent_cyan">青藍</string>
+    <string name="accent_blue">電光藍</string>
+    <string name="accent_indigo">皇家靛藍</string>
+    <string name="accent_teal">薄荷青</string>
+    <string name="accent_emerald">翡翠綠</string>
+    <string name="accent_lime">螢光萊姆</string>
+    <string name="accent_amber">琥珀金</string>
+    <string name="accent_orange">炫陽橘</string>
+    <string name="accent_crimson">緋紅</string>
+    <string name="accent_rose">玫瑰粉</string>
+    <string name="accent_pink">洋紅紫紅</string>
+    <string name="accent_platinum">鉑金銀</string>
+    <string name="storm_world_default_download_folder">下載/STORM_SWITCH_GAMES</string>
+    <string name="fast_forward_on">快轉模式：開啟 (200%)</string>
+    <string name="fast_forward_off">快轉模式：關閉</string>
+    <string name="post_proc_width_expand">寬版</string>
+    <string name="post_proc_width_compact">精簡</string>
+    <string name="oot_anti_aliasing">時之笛抗鋸齒</string>
+    <string name="oot_anti_aliasing_description">控制《薩爾達傳說：時之笛》的原生抗鋸齒與銳化行為（建議自動）。</string>
+    <string name="oot_aa_game">遊戲預設</string>
+    <string name="oot_aa_no_sharpening">無銳化</string>
+    <string name="oot_aa_auto">自動（建議）</string>
+    <string name="limit_scene_upload_memory">場景載入時限制記憶體</string>
+    <string name="limit_scene_upload_memory_description">在大型場景切換時將暫存上傳記憶體限制為 256 MiB 並逐幀釋放。</string>
+    <string name="limit_scene_upload_auto">自動</string>
+    <string name="limit_scene_upload_off">關閉</string>
+    <string name="limit_scene_upload_on">開啟（256 MiB 上限）</string>
+    <string name="enable_panvk_gbuffer_fix">PanVK G-Buffer 保留</string>
+    <string name="enable_panvk_gbuffer_fix_description">在 Arm Mali PanVK 驅動上保留延遲渲染 G-Buffer 的載入與儲存操作。</string>
+    <string name="enable_panvk_magenta_fix">PanVK 洋紅紋理複製修復</string>
+    <string name="enable_panvk_magenta_fix_description">逐批重設紋理複製列步幅，防止 PanVK 與 Mali 出現洋紅異常。</string>
+    <string name="enable_panvk_foliage_fix">PanVK 植被頂點對齊</string>
+    <string name="enable_panvk_foliage_fix_description">為 Arm Mali 與 PanVK 驅動保護並重排植被頂點屬性。</string>
 </resources>

@@ -2,7 +2,7 @@
 
 ## Android debugging for Issue #136
 
-- The `debug/mk8d-android` branch starts from upstream tag `20.13.0` (`5b827a0f4e`). The Windows `20.11.0` baseline (`caff90490a`) reproduced the 50cc freeze on HONOR Magic8. The same symptom was reported on the official `20.13.0` APK. The notification-channel change prevents a separate foreground-service startup crash.
+- The `debug/mk8d-android` branch includes upstream tag `20.15.0` (`aaab38442f`) and retains its NCE permission handling and repeat limit. The 50cc freeze was reproduced on HONOR Magic8 with `20.11.0` and `20.13.0` diagnostics and reported again on the official `20.15.0` APK. The notification-channel change addresses a separate foreground-service startup crash.
 - To use a shallow checkout, run `rtk git clone --depth 1 --single-branch --branch debug/mk8d-android https://github.com/pisces312/STORM_SWITCH.git` and add `upstream` as `https://github.com/ReiKatari/STORM_SWITCH.git`. Fetch an older baseline explicitly when needed, for example `rtk git fetch --depth 1 upstream tag 20.11.0`.
 - Use the repository's Gradle Wrapper **8.13**, Android Gradle Plugin **8.9.1**, JDK **21**, compile SDK **36**, and NDK **28.0.13004108** (Clang 19). The Windows setup uses Android Studio's JBR **21.0.10** and SDK CMake **4.1.2**. Gradle reads the CMake version from `android.cmake.version` in `src/android/gradle.properties`. CMake 3.22.1 cannot handle `return(PROPAGATE ...)` in the dependency setup.
 - Install CMake and the NDK side by side in the Android SDK. Set `JAVA_HOME` and `ANDROID_HOME` for the current shell and run the wrapper in `src/android`. Put an SDK override in the ignored `src/android/local.properties` if needed. For a standalone CMake installation, add `cmake.dir` there and keep its version aligned with the Gradle pin.
@@ -51,9 +51,9 @@ The sampler writes once per second, with up to two detail lines per category per
 
 ### Read NCE permission faults
 
-- For the 50cc confirmation retry, select NCE. On a stall, look for `nce_perm_fault` on the same logcat tag. It emits at most one `SEGV_ACCERR` sample per guest core on each one-second tick and on shutdown. `count` and `delta` count all such faults on that core. `sample_us` is the signal sample time and `mono_us` is the time of the later permission observation.
+- For the 50cc confirmation retry, select NCE and look for `nce_perm_fault`. Each guest core retains the first decoded write `SEGV_ACCERR` and, separately, the first `SEGV_ACCERR` that reaches the upstream repeat limit between one-second sampler ticks. Pending samples are also reported on shutdown. `count` and `delta` are per core and per slot. `sample_us` is the signal sample time and `mono_us` is the time of the later permission observation.
 - `guest_perms` is the Horizon user permission mask (read 1, write 2, execute 4). `guest_state` and `guest_range` identify the memory block. `host_perms`, `host_range` and `host_map_offset` come from the containing `/proc/self/maps` entry. A busy or unavailable query gives `unknown`. Both permission observations occur outside the signal handler.
-- `action` and `next_action` are 0 for unmapped, 1 for retry and 2 for instruction emulation. The next result is in use when `next_checked=true`. `path` and `resume_guest` record the actual handler decision. Repeated samples with the same `pc` and `fault`, `path=retry`, and an unchanged `return_pc` show that execution keeps returning to the faulting instruction.
+- `action` and `next_action` are 0 for unmapped, 1 for retry, and 2 for instruction emulation. Upstream can use 0 for rejected writes to read-only pages. The next result is in use when `next_checked=true`. A repeat-limit sample reports `path=repeat_limit`, `access=unchecked`, and `action=not_run` because that branch exits before the write decoder and page action. `resume_guest` and `return_pc` report the outcome of the selected handler, including any change to the saved PC.
 
 ## 1. Авторство Git (Commits & Authorship)
 - Все коммиты и действия Git во ВСЕХ существующих и будущих проектах ВСЕГДА должны совершаться от имени **ReiKatari**:

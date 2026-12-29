@@ -72,17 +72,19 @@ const std::array<Shortcut, 37> default_hotkeys{{
 // clang-format on
 
 const Themes themes{{
-    {"STORM MIDNIGHT", "storm_midnight"},
-    {"STORM NIGHT", "storm_night"},
-    {"STORM DARK", "storm_dark"},
     {"STORM DAY", "storm_day"},
-    {"STORM FANTASY", "storm_fantasy"},
-    {"STORM CYBERPUNK", "storm_cyberpunk"},
-    {"STORM MATRIX", "storm_matrix"},
+    {"STORM NIGHT", "storm_night"},
+    {"STORM MIDNIGHT", "storm_midnight"},
+    {"STORM DREAM", "storm_dream"},
+    {"STORM ELEMENTS", "storm_elements"},
     {"STORM GOTHIC", "storm_gothic"},
-    {"STORM WARHAMMER 40K", "storm_warhammer40k"},
-    {"STORM ELEMENTAL", "storm_elemental"},
-    {"STORM", "storm_flagship"},
+    {"STORM ENERGY", "storm_energy"},
+    {"STORM BLADE", "storm_blade"},
+    {"STORM ELECTRO", "storm_electro"},
+    {"STORM FANTASY", "storm_fantasy"},
+    {"STORM CYBERPUNK 2077", "storm_cyberpunk_2077"},
+    {"STORM WARHAMMER 40K", "storm_warhammer_40k"},
+    {"STORM CITY", "storm_city"},
 }};
 
 const CanonicalAccents canonical_accents{{
@@ -102,7 +104,8 @@ const CanonicalAccents canonical_accents{{
 }};
 
 const CanonicalFonts canonical_fonts{{
-    "Inter",
+    "Century Gothic",
+    "Inter Variable",
     "Plus Jakarta Sans",
     "Geist Sans",
     "Manrope",
@@ -111,12 +114,19 @@ const CanonicalFonts canonical_fonts{{
     "Rubik",
     "Orbitron",
     "JetBrains Mono",
-    "Cascadia Code",
+    "Fira Code",
 }};
 
 bool IsDarkTheme() {
     const auto& theme = UISettings::values.theme;
-    return theme != std::string("storm_day");
+    return theme != std::string("storm_day") &&
+           theme != std::string("storm_dream") &&
+           theme != std::string("storm_elements") &&
+           theme != std::string("storm_city") &&
+           theme != std::string("day") &&
+           theme != std::string("dream") &&
+           theme != std::string("elements") &&
+           theme != std::string("city");
 }
 
 Values values = {};

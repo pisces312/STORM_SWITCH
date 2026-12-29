@@ -88,6 +88,46 @@ struct NceFlowSample {
 
 void RecordNceFlow(const NceFlowSample& sample) noexcept;
 
+enum class NceFrameEvent : u8 { Save, Write, Restore, Anomaly, Count };
+enum class NceFrameResult : u8 { Open, Intact, Overwritten, Unknown, SlotMismatch, Unpaired };
+
+struct NceFrameWrite {
+    u64 time_us{};
+    u64 guest_tid{};
+    u64 host_tid{};
+    u64 core{};
+    u64 pc{};
+    u64 address{};
+    u64 width{};
+    u64 before{};
+    u64 after{};
+    u32 instruction{};
+    bool before_known{};
+    bool after_known{};
+};
+
+struct NceFrameSample {
+    u64 call{};
+    u64 core{};
+    u64 entry_pc{};
+    u64 entry_sp{};
+    u64 save_pc{};
+    u64 save_sp{};
+    u64 save_slot{};
+    u64 saved_lr{};
+    u64 restore_pc{};
+    u64 restore_sp{};
+    u64 restore_slot{};
+    u64 restored_lr{};
+    u32 watch_mask{};
+    s32 watch_error{};
+    bool saved_lr_known{};
+    NceFrameResult result{};
+    NceFrameWrite write{};
+};
+
+void RecordNceFrame(NceFrameEvent event, const NceFrameSample& sample) noexcept;
+
 struct EventStats;
 
 void Start(u64 program_id, const void* guest_process = nullptr,

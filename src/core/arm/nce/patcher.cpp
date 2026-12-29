@@ -116,6 +116,7 @@ bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet
     size_t restore_probes = 0;
     const bool probe_module = trace_control_flow && !use_split &&
                               total_program_size + image_size < MaxRelativeBranch - 16_MiB;
+    const auto frame_sites = probe_module ? FindFrameSites(text_words) : FrameSites{};
 #endif
     // Loop through instructions, patching as needed.
     for (u32 i = ModuleCodeIndex; i < static_cast<u32>(text_words.size()); i++) {
@@ -146,6 +147,29 @@ bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet
         };
 
 #if defined(STORM_MK8D_DIAGNOSTICS)
+        u32 frame_trap = 0;
+        if (i == frame_sites.entry) {
+            frame_trap = FrameEntryTrap;
+        } else if (i == frame_sites.save) {
+            frame_trap = FrameSaveTrap;
+        } else if (frame_sites.restore && i == TargetRestore) {
+            frame_trap = FrameRestoreTrap;
+        }
+        if (frame_trap) {
+            const auto offset = i * sizeof(u32);
+            curr_patch->m_branch_to_patch_relocations.push_back({c.offset(), offset});
+            if (frame_trap != FrameEntryTrap) {
+                c.dw(inst);
+            }
+            c.dw(frame_trap);
+            c.dw(inst);
+            WriteModulePc(offset);
+            if (frame_trap == FrameEntryTrap) {
+                c.dw(inst);
+            }
+            BranchToModule(offset + sizeof(u32));
+            continue;
+        }
         if (probe_module && static_cast<size_t>(c.offset()) < 4_MiB) {
             using Source = Common::Mk8dTrace::NceFlowSource;
             const int target_reg = IndirectBranchRegister(inst);
@@ -274,6 +298,11 @@ bool Patcher::PatchText(std::span<const u8> program_image, const Kernel::CodeSet
     if (trace_control_flow) {
         LOG_INFO(Core_ARM, "MK8D NCE probes: branches={} LR restores={} code_size={:#x}",
                  branch_probes, restore_probes, code.size);
+        if (frame_sites.restore) {
+            LOG_INFO(Core_ARM, "MK8D NCE frame sites: entry={:#x} save={:#x} restore={:#x}",
+                     frame_sites.entry * sizeof(u32), frame_sites.save * sizeof(u32),
+                     TargetRestore * sizeof(u32));
+        }
     }
 #endif
     return true;

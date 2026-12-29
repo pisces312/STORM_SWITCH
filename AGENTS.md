@@ -61,6 +61,12 @@ The sampler writes once per second, with up to two detail lines per category per
 - `nce_control_flow` samples guest thread 77. `branch` gives the original guest instruction PC and opcode, target register and value. `lr_restore` gives the instruction, LR value and source. For a stack restore, `reg=31` is SP and `slot` is the effective guest address. For register restores, `source=gpr` or `source=simd` identifies the register bank.
 - `signal` gives the real host signal and NCE's classified reason. `halt` gives the reason bits returned by NCE and the guest entry PC for that run. The sampler emits up to one line per kind per second and retains the latest LR restore and the first event of each other kind. Correlate by `sample_us`, LR and guest thread. If no branch or restore probe fires, those instructions remain unobserved.
 
+### Read the MK8D LR frame trace
+
+- The NCE patcher matches the captured 20.15.0 epilogue at text offset `0xd9a74` and looks backward for its matching 0x60-byte prologue. `MK8D NCE frame sites` in the game log gives the selected offsets. If the epilogue matches without the prologue, the sampler can report an unpaired restore.
+- `nce_lr_frame` pairs entry, save, and restore for guest thread 77 by `session` and `call`. Each line includes the respective SPs and LR addresses. `watch_mask` shows the NCE cores on which the hardware store watchpoint armed. `watch_errno` gives an error opening a watchpoint or continuing coverage.
+- For an overlapping guest write, the signal handler records the writer PC, instruction, thread IDs, write range, and slot values before and after the store. The restore line retains the last observation. Aliased writes through host memory can fall outside the guest virtual-address watchpoint. The sampler emits up to one line per event per second.
+
 ## 1. Авторство Git (Commits & Authorship)
 - Все коммиты и действия Git во ВСЕХ существующих и будущих проектах ВСЕГДА должны совершаться от имени **ReiKatari**:
   - `user.name`: `ReiKatari`

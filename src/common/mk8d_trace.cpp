@@ -221,6 +221,7 @@ struct HostFaultMapping {
 // Reserve separate slots so a write sample cannot hide a subsequent repeat-limit exit.
 std::array<TraceSlot<NcePermissionFault>, FaultSlotCount> fault_slots;
 std::array<TraceSlot<NceFlowSample>, static_cast<size_t>(NceFlowKind::Count)> flow_slots;
+std::array<TraceSlot<NceFrameSample>, static_cast<size_t>(NceFrameEvent::Count)> frame_slots;
 
 std::array<HostFaultMapping, FaultSlotCount> ReadHostFaultMappings(
     const std::array<bool, FaultSlotCount>& active,
@@ -363,9 +364,45 @@ struct Observer {
         }
     }
 
+    void ReportNceFrames() {
+        constexpr std::array events{"save", "write", "restore", "anomaly"};
+        constexpr std::array results{"open", "intact", "overwritten", "unknown_write",
+                                     "slot_mismatch", "unpaired"};
+        static_assert(events.size() == frame_slots.size());
+        for (size_t index = 0; index < frame_slots.size(); ++index) {
+            NceFrameSample frame{};
+            u64 sample_us{};
+            if (!frame_slots[index].Take(frame, sample_us)) {
+                continue;
+            }
+            const auto& write = frame.write;
+            const auto value = [](bool known, u64 raw) {
+                return known ? fmt::format("{:#x}", raw) : std::string{"unknown"};
+            };
+            const auto result = results[static_cast<size_t>(frame.result)];
+            Log(fmt::format(
+                "session={} nce_lr_frame event={} result={} sample_us={} guest_tid={} call={} "
+                "core={} entry_pc={:#x} entry_sp={:#x} save_pc={:#x} save_sp={:#x} "
+                "save_slot={:#x} saved_lr={} restore_pc={:#x} restore_sp={:#x} "
+                "restore_slot={:#x} restored_lr={:#x} watch_mask={:#x} watch_errno={} "
+                "last_write_us={} writer_guest_tid={} writer_host_tid={} writer_core={} "
+                "writer_pc={:#x} writer_op={:#010x} write_addr={:#x} write_width={} "
+                "slot_before={} slot_after={} path={}",
+                session, events[index], result, sample_us, ControlFlowThreadId, frame.call,
+                frame.core, frame.entry_pc, frame.entry_sp, frame.save_pc, frame.save_sp,
+                frame.save_slot, value(frame.saved_lr_known, frame.saved_lr), frame.restore_pc,
+                frame.restore_sp, frame.restore_slot, frame.restored_lr, frame.watch_mask,
+                frame.watch_error, write.time_us, write.guest_tid, write.host_tid, write.core,
+                write.pc, write.instruction, write.address, write.width,
+                value(write.before_known, write.before), value(write.after_known, write.after),
+                write.after_known ? "nce_watchpoint" : "unknown"));
+        }
+    }
+
     void Report() {
         ReportNcePermissionFaults();
         ReportNceFlow();
+        ReportNceFrames();
         const u64 now = NowUs();
         unsigned slow_lines = 0;
         u64 suppressed = 0;
@@ -503,6 +540,12 @@ void RecordNceFlow(const NceFlowSample& sample) noexcept {
     }
 }
 
+void RecordNceFrame(NceFrameEvent event, const NceFrameSample& sample) noexcept {
+    if (active_session.load(std::memory_order_relaxed) != 0) {
+        frame_slots[static_cast<size_t>(event)].Record(sample, event != NceFrameEvent::Anomaly);
+    }
+}
+
 void Start(u64 program_id, const void* guest_process, GuestFaultPageQuery query_guest_page) {
     if (program_id != ProgramId || sampler.joinable()) {
         return;
@@ -513,6 +556,9 @@ void Start(u64 program_id, const void* guest_process, GuestFaultPageQuery query_
         slot.Reset();
     }
     for (auto& slot : flow_slots) {
+        slot.Reset();
+    }
+    for (auto& slot : frame_slots) {
         slot.Reset();
     }
     for (auto& lane : lanes) {

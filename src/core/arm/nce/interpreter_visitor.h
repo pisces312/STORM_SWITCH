@@ -23,12 +23,25 @@ namespace Memory {
 class Memory;
 }
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+struct StoreObservation {
+    u64 address{};
+    size_t width{};
+};
+
+bool IsWatchpointStore(u32 instruction);
+#endif
+
 class InterpreterVisitor final : public VisitorBase {
 public:
     explicit InterpreterVisitor(Core::Memory::Memory& memory, std::span<u64, 31> regs,
                                 std::span<u128, 32> fpsimd_regs, u64& sp, const u64& pc)
         : m_memory(memory), m_regs(regs), m_fpsimd_regs(fpsimd_regs), m_sp(sp), m_pc(pc) {}
     ~InterpreterVisitor() override = default;
+
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    StoreObservation* store_observation{};
+#endif
 
     enum class MemOp {
         Load,
@@ -126,6 +139,7 @@ private:
     bool EmulateAtomicRMW(size_t bytes, AtomicOp op, Reg Rs, Reg Rn, Reg Rt);
     bool EmulateCAS(size_t bytes, Reg Rs, Reg Rn, Reg Rt);
     size_t StoreMultipleStructures(bool Q, Imm<4> opcode, Imm<2> size, Reg Rn, Vec Vt);
+    void WriteStore(u64 address, const void* data, size_t size);
     Core::Memory::Memory& m_memory;
     std::span<u64, 31> m_regs;
     std::span<u128, 32> m_fpsimd_regs;
@@ -134,6 +148,10 @@ private:
 };
 
 std::optional<u64> MatchAndExecuteOneInstruction(Core::Memory::Memory& memory, mcontext_t* context,
-                                                 fpsimd_context* fpsimd_context);
+                                                 fpsimd_context* fpsimd_context
+#if defined(STORM_MK8D_DIAGNOSTICS)
+                                                 , StoreObservation* store_observation = nullptr
+#endif
+                                                 );
 
 } // namespace Core

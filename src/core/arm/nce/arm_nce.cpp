@@ -15,6 +15,9 @@
 #include "common/signal_chain.h"
 #include "core/arm/nce/arm_nce.h"
 #if defined(STORM_MK8D_DIAGNOSTICS)
+#include <linux/hw_breakpoint.h>
+#include <linux/perf_event.h>
+
 #include "core/arm/nce/control_flow_trace.h"
 #endif
 #include "core/arm/nce/interpreter_visitor.h"
@@ -112,21 +115,221 @@ using namespace Common::Literals;
 constexpr u32 StackSize = 128_KiB;
 
 #if defined(STORM_MK8D_DIAGNOSTICS)
+constexpr u64 FrameWatchCookie = 0x53544f5200000000; // STOR + call ID
+constexpr u64 FrameWatchMask = 0xffffffff00000000;
+constexpr size_t WatchCores = 4;
+struct sigaction g_orig_trap_action;
+std::array<std::atomic<int>, WatchCores> frame_workers{};
+std::atomic_flag frame_busy;
+std::array<int, WatchCores> frame_fds{-1, -1, -1, -1};
+Trace::NceFrameSample watched_frame;
+u64 frame_sequence;
+
+struct FrameLock {
+    FrameLock() {
+        while (frame_busy.test_and_set(std::memory_order_acquire)) {
+            asm volatile("yield");
+        }
+    }
+    ~FrameLock() {
+        frame_busy.clear(std::memory_order_release);
+    }
+};
+
+bool IsFrameWatchpoint(const siginfo_t& info) {
+    return info.si_code == TRAP_PERF && (info.si_perf_data & FrameWatchMask) == FrameWatchCookie;
+}
+
+void DisarmFrameWatch() {
+    for (auto& fd : frame_fds) {
+        if (fd >= 0) {
+            // Disable before close so a pending delivery can resume without retrapping.
+            syscall(SYS_ioctl, fd, PERF_EVENT_IOC_DISABLE, 0);
+            close(fd);
+            fd = -1;
+        }
+    }
+}
+
+void ArmFrameWatch() {
+    perf_event_attr attr{};
+    attr.size = sizeof(attr);
+    attr.type = PERF_TYPE_BREAKPOINT;
+    attr.bp_type = HW_BREAKPOINT_W;
+    attr.bp_addr = watched_frame.save_slot;
+    attr.bp_len = HW_BREAKPOINT_LEN_8;
+    attr.sample_period = 1;
+    attr.exclude_kernel = 1;
+    attr.exclude_hv = 1;
+    attr.sigtrap = 1;
+    attr.remove_on_exec = 1;
+    attr.sig_data = FrameWatchCookie | static_cast<u32>(watched_frame.call);
+
+    for (size_t i = 0; i < frame_fds.size(); ++i) {
+        const int tid = frame_workers[i].load(std::memory_order_acquire);
+        if (tid == 0) {
+            continue;
+        }
+        const int fd = syscall(SYS_perf_event_open, &attr, tid, -1, -1, PERF_FLAG_FD_CLOEXEC);
+        if (fd < 0) {
+            watched_frame.watch_error = errno;
+            continue;
+        }
+        frame_fds[i] = fd;
+        watched_frame.watch_mask |= 1U << i;
+    }
+}
+
+template <typename T>
+bool ReadProbeValue(const Memory::Memory& memory, u64 address, T& value) {
+    if (const auto* bytes = memory.GetSpan(address, sizeof(value))) {
+        std::memcpy(&value, bytes, sizeof(value));
+        return true;
+    }
+    return false;
+}
+
 bool TraceControlFlow(const Kernel::KThread& thread) {
     return thread.GetThreadId() == Trace::ControlFlowThreadId && Trace::Enabled() &&
            thread.GetOwnerProcess()->GetProgramId() == Trace::ProgramId;
+}
+
+bool HandleFrameProbe(Memory::Memory& memory, u64 trap_pc, u32 trap, mcontext_t& context,
+                      const Kernel::KThread& thread, size_t core) {
+    u32 inst{}, pc_lo{}, pc_hi{}, site_inst{};
+    if (!ReadProbeValue(memory, trap_pc + 4, inst) ||
+        !ReadProbeValue(memory, trap_pc + 8, pc_lo) ||
+        !ReadProbeValue(memory, trap_pc + 12, pc_hi)) {
+        return false;
+    }
+    const bool entry = trap == NCE::FrameEntryTrap;
+    const bool restore = trap == NCE::FrameRestoreTrap;
+    const u64 pc = (static_cast<u64>(pc_hi) << 32) | pc_lo;
+    if ((pc & 3) || !ReadProbeValue(memory, pc, site_inst) ||
+        (site_inst & 0xfc000000) != 0x14000000 ||
+        pc + s64{NCE::SignExtend(site_inst & 0x03ffffff, 26)} * 4 != trap_pc - (entry ? 0 : 4) ||
+        (restore && inst != NCE::TargetRestoreInst) ||
+        (trap == NCE::FrameSaveTrap && inst != NCE::TargetSaveInst)) {
+        return false;
+    }
+    context.pc += 16; // Original entry instruction or branch back after a completed save/restore.
+    if (!TraceControlFlow(thread)) {
+        return true;
+    }
+
+    const int old_errno = errno;
+    FrameLock lock;
+    auto& frame = watched_frame;
+    const u64 slot = context.sp + NCE::LinkSlotOffset;
+    if (entry) {
+        DisarmFrameWatch();
+        frame = {.call = ++frame_sequence, .core = core, .entry_pc = pc, .entry_sp = context.sp};
+    } else if (!restore) {
+        frame.save_pc = pc;
+        frame.save_sp = context.sp;
+        frame.save_slot = slot;
+        frame.saved_lr_known = ReadProbeValue(memory, slot, frame.saved_lr);
+        if (frame.call && frame.saved_lr_known && (slot & 7) == 0) {
+            DisarmFrameWatch();
+            frame.watch_mask = 0;
+            frame.watch_error = 0;
+            ArmFrameWatch();
+        }
+        Trace::RecordNceFrame(Trace::NceFrameEvent::Save, frame);
+    } else {
+        frame.core = core;
+        frame.restore_pc = pc;
+        frame.restore_sp = context.sp;
+        frame.restore_slot = slot;
+        frame.restored_lr = context.regs[30];
+        if (!frame.call || !frame.save_pc) {
+            frame.result = Trace::NceFrameResult::Unpaired;
+        } else if (slot != frame.save_slot) {
+            frame.result = Trace::NceFrameResult::SlotMismatch;
+        } else if (frame.saved_lr_known && frame.restored_lr == frame.saved_lr) {
+            frame.result = Trace::NceFrameResult::Intact;
+        } else if (frame.write.after_known && frame.write.after == frame.restored_lr) {
+            frame.result = Trace::NceFrameResult::Overwritten;
+        } else {
+            frame.result = Trace::NceFrameResult::Unknown;
+        }
+        const bool anomaly = (frame.restored_lr & 3) ||
+                             (frame.result != Trace::NceFrameResult::Intact &&
+                              frame.result != Trace::NceFrameResult::Unpaired);
+        const auto event = anomaly ? Trace::NceFrameEvent::Anomaly : Trace::NceFrameEvent::Restore;
+        Trace::RecordNceFrame(event, frame);
+        if (frame.restored_lr & 3) {
+            Trace::RecordNceFlow({
+                .kind = Trace::NceFlowKind::Restore,
+                .core = core,
+                .pc = pc,
+                .lr = frame.restored_lr,
+                .sp = context.sp,
+                .slot = slot,
+                .instruction = inst,
+                .source = Trace::NceFlowSource::Stack,
+            });
+        }
+        DisarmFrameWatch();
+        frame = {};
+    }
+    errno = old_errno;
+    return true;
+}
+
+void HandleFrameWatchpoint(Memory::Memory& memory, mcontext_t& context, const siginfo_t& info,
+                           u64 tid, size_t core) {
+    const int old_errno = errno;
+    FrameLock lock;
+    auto& frame = watched_frame;
+    const u64 address = reinterpret_cast<u64>(info.si_addr);
+    if (core >= frame_fds.size() || frame_fds[core] < 0 ||
+        static_cast<u32>(info.si_perf_data) != static_cast<u32>(frame.call)) {
+        // The event may already have been closed by the target thread's restore.
+        errno = old_errno;
+        return;
+    }
+
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    Trace::NceFrameWrite write{
+        .time_us = static_cast<u64>(now.tv_sec) * 1'000'000 + now.tv_nsec / 1'000,
+        .guest_tid = tid,
+        .host_tid = static_cast<u64>(gettid()),
+        .core = core,
+        .pc = context.pc,
+        .address = address,
+    };
+    write.before_known = ReadProbeValue(memory, frame.save_slot, write.before);
+    StoreObservation access{};
+    if (!(info.si_perf_flags & TRAP_PERF_FLAG_ASYNC) &&
+        ReadProbeValue(memory, write.pc, write.instruction) && IsWatchpointStore(write.instruction)) {
+        if (const auto next = MatchAndExecuteOneInstruction(memory, &context,
+                                                            GetFloatingPointState(context),
+                                                            &access)) {
+            context.pc = *next;
+            write.address = access.address;
+            write.width = access.width;
+            const bool overlaps = access.width && access.address < frame.save_slot + sizeof(u64) &&
+                                  frame.save_slot < access.address + access.width;
+            write.after_known = overlaps && ReadProbeValue(memory, frame.save_slot, write.after);
+        }
+    }
+    if (!write.after_known) {
+        // An unsupported store is retried natively with the watch disarmed.
+        frame.watch_error = ENOTSUP;
+        DisarmFrameWatch();
+    }
+    frame.write = write;
+    Trace::RecordNceFrame(Trace::NceFrameEvent::Write, frame);
+    errno = old_errno;
 }
 
 bool HandleControlFlowProbe(Memory::Memory& memory, u64 trap_pc, mcontext_t& context,
                             Kernel::KThread& thread, size_t core) {
     // The emitter puts the displaced instruction and its guest address after the UDF.
     const auto read_word = [&](u64 address, u32& word) {
-        const auto* bytes = memory.GetSpan(address, sizeof(word));
-        if (!bytes) {
-            return false;
-        }
-        std::memcpy(&word, bytes, sizeof(word));
-        return true;
+        return ReadProbeValue(memory, address, word);
     };
     u32 inst{}, pc_lo{}, pc_hi{}, site_inst{};
     if (!read_word(trap_pc + 4, inst) || !read_word(trap_pc + 8, pc_lo) ||
@@ -483,6 +686,30 @@ void ArmNce::HandleHostAccessFault(int sig, void* raw_info, void* raw_context) {
 }
 
 void ArmNce::HandleHostIllegalInstruction(int sig, void* raw_info, void* raw_context) {
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (sig == SIGTRAP) {
+        auto* info = static_cast<siginfo_t*>(raw_info);
+        if (IsFrameWatchpoint(*info)) {
+            const int old_errno = errno;
+            FrameLock lock;
+            if (static_cast<u32>(info->si_perf_data) == static_cast<u32>(watched_frame.call)) {
+                watched_frame.watch_error = ENOTSUP;
+                DisarmFrameWatch();
+            }
+            errno = old_errno;
+        } else if (g_orig_trap_action.sa_handler == SIG_DFL) {
+            Common::SigAction(sig, &g_orig_trap_action, nullptr);
+            raise(sig);
+        } else if (g_orig_trap_action.sa_handler != SIG_IGN) {
+            if (g_orig_trap_action.sa_flags & SA_SIGINFO) {
+                g_orig_trap_action.sa_sigaction(sig, info, raw_context);
+            } else {
+                g_orig_trap_action.sa_handler(sig);
+            }
+        }
+        return;
+    }
+#endif
     if (g_orig_ill_action.sa_sigaction) {
         g_orig_ill_action.sa_sigaction(sig, static_cast<siginfo_t*>(raw_info), raw_context);
     }
@@ -513,6 +740,16 @@ bool ArmNce::HandleGuestIllegalInstruction(GuestContext* guest_ctx, void* raw_in
         return std::nullopt;
     };
 
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (auto* info = static_cast<siginfo_t*>(raw_info); info->si_signo == SIGTRAP) {
+        if (!IsFrameWatchpoint(*info)) {
+            return HandleFailedGuestFault(guest_ctx, raw_info, raw_context);
+        }
+        HandleFrameWatchpoint(memory, host_ctx, *info, thread->GetThreadId(),
+                             guest_ctx->parent->m_core_index);
+        return true;
+    }
+#endif
     const auto resolved_pc = ResolveProcessAddr(host_ctx.pc);
     if (!resolved_pc.has_value()) {
         if (Settings::values.cpuopt_ignore_memory_aborts.GetValue()) {
@@ -537,6 +774,12 @@ bool ArmNce::HandleGuestIllegalInstruction(GuestContext* guest_ctx, void* raw_in
     std::memcpy(&inst, reinterpret_cast<const void*>(host_ctx.pc), sizeof(u32));
 
 #if defined(STORM_MK8D_DIAGNOSTICS)
+    if (inst >= NCE::FrameEntryTrap && inst <= NCE::FrameRestoreTrap &&
+        process->GetProgramId() == Trace::ProgramId &&
+        HandleFrameProbe(memory, *resolved_pc, inst, host_ctx, *thread,
+                         guest_ctx->parent->m_core_index)) {
+        return true;
+    }
     if (inst == NCE::ControlFlowTrap && process->GetProgramId() == Trace::ProgramId &&
         HandleControlFlowProbe(memory, *resolved_pc, host_ctx, *thread,
                                guest_ctx->parent->m_core_index)) {
@@ -950,7 +1193,18 @@ ArmNce::ArmNce(System& system, bool uses_wall_clock, std::size_t core_index)
     m_guest_ctx.system = &m_system;
 }
 
-ArmNce::~ArmNce() = default;
+ArmNce::~ArmNce() {
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (m_core_index < frame_workers.size() && m_thread_id > 0) {
+        int tid = m_thread_id;
+        if (frame_workers[m_core_index].compare_exchange_strong(tid, 0)) {
+            FrameLock lock;
+            DisarmFrameWatch();
+            watched_frame = {};
+        }
+    }
+#endif
+}
 
 void ArmNce::Initialize() {
     if (m_thread_id == -1) {
@@ -979,6 +1233,9 @@ void ArmNce::Initialize() {
         sigaddset(&signal_mask, GuestAlignmentFaultSignal);
         sigaddset(&signal_mask, GuestAccessFaultSignal);
         sigaddset(&signal_mask, GuestIllegalInstructionSignal);
+#if defined(STORM_MK8D_DIAGNOSTICS)
+        sigaddset(&signal_mask, SIGTRAP);
+#endif
 
         struct sigaction return_to_run_code_action {};
         return_to_run_code_action.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -1016,7 +1273,16 @@ void ArmNce::Initialize() {
         illegal_instruction_action.sa_mask = signal_mask;
         Common::SigAction(GuestIllegalInstructionSignal, &illegal_instruction_action,
                           &g_orig_ill_action);
+#if defined(STORM_MK8D_DIAGNOSTICS)
+        // The NCE entry stub restores Android TLS before calling the C++ signal handler.
+        Common::SigAction(SIGTRAP, &illegal_instruction_action, &g_orig_trap_action);
+#endif
     });
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (m_core_index < frame_workers.size()) {
+        frame_workers[m_core_index].store(m_thread_id, std::memory_order_release);
+    }
+#endif
 }
 
 void ArmNce::SetTpidrroEl0(u64 value) {

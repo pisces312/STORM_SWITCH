@@ -2,11 +2,73 @@
 #pragma once
 
 #include "common/common_types.h"
+#include <algorithm>
+#include <array>
+#include <span>
+
 #include "common/mk8d_trace.h"
 
 namespace Core::NCE {
 
 constexpr u32 ControlFlowTrap = 0x00004b77; // UDF #0x4b77
+constexpr u32 FrameEntryTrap = 0x00004b78;
+constexpr u32 FrameSaveTrap = 0x00004b79;
+constexpr u32 FrameRestoreTrap = 0x00004b7a;
+constexpr size_t TargetRestore = 0xd9a74 / sizeof(u32);
+constexpr u32 TargetRestoreInst = 0xa9457bfd; // LDP X29, X30, [SP, #0x50]
+constexpr u32 TargetSaveInst = 0xa9057bfd;    // STP X29, X30, [SP, #0x50]
+constexpr u64 LinkSlotOffset = 0x58;
+
+struct FrameSites {
+    size_t entry{};
+    size_t save{};
+    bool restore{};
+};
+
+constexpr FrameSites FindFrameSites(std::span<const u32> text) {
+    // 20.15.0 Magic8 capture. The code segment's load address changes between runs.
+    constexpr std::array tail{TargetRestoreInst, 0xa9444ff4U, 0xa94357f6U, 0xa9425ff8U,
+                              0xa94167faU, 0xa8c66ffcU, 0xd61f0020U};
+    if (text.size() < TargetRestore + tail.size() ||
+        !std::equal(tail.begin(), tail.end(), text.begin() + TargetRestore)) {
+        return {};
+    }
+
+    // Match the saves for the captured 0x60-byte frame, including the frame allocation.
+    // Allow scheduling among the stores without crossing a control-flow instruction.
+    constexpr std::array saves{0xa90167faU, 0xa9025ff8U, 0xa90357f6U, 0xa9044ff4U,
+                               TargetSaveInst};
+    for (size_t entry = TargetRestore; entry > TargetRestore - 0x1000 / sizeof(u32); --entry) {
+        const bool preindex = text[entry] == 0xa9ba6ffc; // STP X28, X27, [SP, #-0x60]!
+        if (!preindex && text[entry] != 0xd10183ff) { // SUB SP, SP, #0x60
+            continue;
+        }
+        u32 found = 0;
+        bool have_first_pair = preindex;
+        size_t save = 0;
+        for (size_t i = entry + 1; i < TargetRestore && i <= entry + 14; ++i) {
+            const u32 inst = text[i];
+            if ((inst & 0x7c000000) == 0x14000000 || (inst & 0xfe000000) == 0xd6000000 ||
+                (inst & 0xff000010) == 0x54000000 || (inst & 0x7e000000) == 0x34000000 ||
+                (inst & 0x7e000000) == 0x36000000) {
+                break;
+            }
+            have_first_pair |= inst == 0xa9006ffc;
+            for (size_t j = 0; j < saves.size(); ++j) {
+                if (inst == saves[j]) {
+                    found |= 1U << j;
+                }
+            }
+            if (inst == TargetSaveInst) {
+                save = i;
+            }
+            if (have_first_pair && found == (1U << saves.size()) - 1) {
+                return {entry, save, true};
+            }
+        }
+    }
+    return {.restore = true};
+}
 
 constexpr int IndirectBranchRegister(u32 inst) {
     const u32 op = inst & 0xfffffc1f;

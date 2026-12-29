@@ -5,6 +5,7 @@
 // SPDX-FileCopyrightText: Copyright 2023 merryhime <https://mary.rs>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <numeric>
@@ -185,6 +186,36 @@ void InterpreterVisitor::SetSp(u64 value) {
     m_sp = value;
 }
 
+void InterpreterVisitor::WriteStore(u64 address, const void* data, size_t size) {
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    if (auto* observation = store_observation) {
+        const u64 start = observation->width ? std::min(address, observation->address) : address;
+        const u64 end = observation->width ?
+                            std::max(address + size, observation->address + observation->width) :
+                            address + size;
+        observation->address = start;
+        observation->width = end - start;
+    }
+#endif
+    m_memory.WriteBlock(address, data, size);
+}
+
+#if defined(STORM_MK8D_DIAGNOSTICS)
+bool IsWatchpointStore(u32 inst) {
+    // Only replay ordinary stores supported by the NCE interpreter. Exclusives and RMWs
+    // must take the native path, even if that means dropping watch coverage for the frame.
+    if ((inst & 0x3a000000) == 0x28000000) {
+        return (inst & 0x00400000) == 0; // pair, including SIMD
+    }
+    if ((inst & 0x3b000000) == 0x38000000 || (inst & 0x3b000000) == 0x39000000) {
+        const bool simd = (inst & 0x04000000) != 0;
+        const bool atomic = (inst & 0x3b200c00) == 0x38200000;
+        return !atomic && !(inst & 0x00400000) && (simd || !(inst & 0x00800000));
+    }
+    return (inst & 0xbf400000) == 0x0c000000; // ST1/ST2/ST3/ST4 multiple structures
+}
+#endif
+
 bool InterpreterVisitor::STx_mult_1(bool Q, Imm<4> opcode, Imm<2> size, Reg Rn, Vec Vt) {
     return StoreMultipleStructures(Q, opcode, size, Rn, Vt) != 0;
 }
@@ -231,7 +262,7 @@ size_t InterpreterVisitor::StoreMultipleStructures(bool Q, Imm<4> opcode, Imm<2>
         }
     }
     const u64 address = Rn == Reg::SP ? this->GetSp() : this->GetReg(Rn);
-    m_memory.WriteBlock(address, data.data(), offset);
+    WriteStore(address, data.data(), offset);
     return offset;
 }
 
@@ -246,7 +277,7 @@ bool InterpreterVisitor::Ordered(size_t size, bool L, bool o0, Reg Rn, Reg Rt) {
     case MemOp::Store: {
         std::atomic_thread_fence(std::memory_order_seq_cst);
         u64 value = this->GetReg(Rt);
-        m_memory.WriteBlock(address, &value, dbytes);
+        WriteStore(address, &value, dbytes);
         std::atomic_thread_fence(std::memory_order_seq_cst);
         break;
     }
@@ -363,8 +394,8 @@ bool InterpreterVisitor::STP_LDP_gen(Imm<2> opc, bool not_postindex, bool wback,
     case MemOp::Store: {
         u64 data1 = this->GetReg(Rt);
         u64 data2 = this->GetReg(Rt2);
-        m_memory.WriteBlock(address, &data1, dbytes);
-        m_memory.WriteBlock(address + dbytes, &data2, dbytes);
+        WriteStore(address, &data1, dbytes);
+        WriteStore(address + dbytes, &data2, dbytes);
         break;
     }
     case MemOp::Load: {
@@ -433,8 +464,8 @@ bool InterpreterVisitor::STP_LDP_fpsimd(Imm<2> opc, bool not_postindex, bool wba
     case MemOp::Store: {
         u128 data1 = VectorGetElement(this->GetVec(Vt), datasize);
         u128 data2 = VectorGetElement(this->GetVec(Vt2), datasize);
-        m_memory.WriteBlock(address, &data1, dbytes);
-        m_memory.WriteBlock(address + dbytes, &data2, dbytes);
+        WriteStore(address, &data1, dbytes);
+        WriteStore(address + dbytes, &data2, dbytes);
         break;
     }
     case MemOp::Load: {
@@ -491,7 +522,7 @@ bool InterpreterVisitor::RegisterImmediate(bool wback, bool postindex, size_t sc
     switch (memop) {
     case MemOp::Store: {
         u64 data = this->GetReg(Rt);
-        m_memory.WriteBlock(address, &data, datasize / 8);
+        WriteStore(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
@@ -557,7 +588,7 @@ bool InterpreterVisitor::SIMDImmediate(bool wback, bool postindex, size_t scale,
     switch (memop) {
     case MemOp::Store: {
         u128 data = VectorGetElement(this->GetVec(Vt), datasize);
-        m_memory.WriteBlock(address, &data, datasize / 8);
+        WriteStore(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
@@ -711,7 +742,7 @@ bool InterpreterVisitor::RegisterOffset(size_t scale, u8 shift, Imm<2> size, Imm
     switch (memop) {
     case MemOp::Store: {
         u64 data = this->GetReg(Rt);
-        m_memory.WriteBlock(address, &data, datasize / 8);
+        WriteStore(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
@@ -774,7 +805,7 @@ bool InterpreterVisitor::SIMDOffset(size_t scale, u8 shift, Imm<1> opc_0, Reg Rm
     switch (memop) {
     case MemOp::Store: {
         u128 data = VectorGetElement(this->GetVec(Vt), datasize);
-        m_memory.WriteBlock(address, &data, datasize / 8);
+        WriteStore(address, &data, datasize / 8);
         break;
     }
     case MemOp::Load: {
@@ -996,13 +1027,21 @@ bool InterpreterVisitor::LD1R_2(bool Q, Reg Rm, Imm<2> size, Reg Rn, Vec Vt) {
     return true;
 }
 
-std::optional<u64> MatchAndExecuteOneInstruction(Core::Memory::Memory& memory, mcontext_t* context, fpsimd_context* fpsimd_context) {
+std::optional<u64> MatchAndExecuteOneInstruction(Core::Memory::Memory& memory, mcontext_t* context,
+                                                 fpsimd_context* fpsimd_context
+#if defined(STORM_MK8D_DIAGNOSTICS)
+                                                 , StoreObservation* store_observation
+#endif
+                                                 ) {
     std::span<u64, 31> regs(reinterpret_cast<u64*>(context->regs), 31);
     std::span<u128, 32> vregs(reinterpret_cast<u128*>(fpsimd_context->vregs), 32);
     u64& sp = *reinterpret_cast<u64*>(&context->sp);
     const u64& pc = *reinterpret_cast<u64*>(&context->pc);
 
     InterpreterVisitor visitor(memory, regs, vregs, sp, pc);
+#if defined(STORM_MK8D_DIAGNOSTICS)
+    visitor.store_observation = store_observation;
+#endif
     u32 instruction = memory.Read32(pc);
     bool was_executed = false;
 

@@ -15,6 +15,7 @@ import org.yuzu.yuzu_emu.features.input.NativeInput
 import java.io.File
 import java.io.FileOutputStream
 import android.content.res.Configuration
+import android.os.Build
 import android.os.LocaleList
 import org.yuzu.yuzu_emu.features.settings.model.IntSetting
 import org.yuzu.yuzu_emu.utils.DirectoryInitialization
@@ -29,7 +30,7 @@ import java.util.Locale
 fun Context.getPublicFilesDir(): File = File(android.os.Environment.getExternalStorageDirectory(), "STORM SWITCH")
 
 class YuzuApplication : Application() {
-    internal fun createNotificationChannels() {
+    private fun createNotificationChannels() {
         val name: CharSequence = getString(R.string.app_notification_channel_name)
         val description = getString(R.string.app_notification_channel_description)
         val foregroundService = NotificationChannel(
@@ -76,6 +77,13 @@ class YuzuApplication : Application() {
         super.onCreate()
         application = this
         org.yuzu.yuzu_emu.utils.CrashHandler.install(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                createNotificationChannels()
+            } catch (e: Exception) {
+                org.yuzu.yuzu_emu.utils.CrashHandler.logError(this, "createNotificationChannels", e)
+            }
+        }
         org.yuzu.yuzu_emu.utils.StormDesignEngine.install(this)
 
         try {

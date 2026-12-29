@@ -98,12 +98,6 @@ class PostStartupServicesInitializer : Initializer<Unit> {
             }
 
             try {
-                (appContext as? YuzuApplication)?.createNotificationChannels()
-            } catch (e: Exception) {
-                CrashHandler.logError(appContext, "createNotificationChannels", e)
-            }
-
-            try {
                 PowerStateUpdater.start()
             } catch (e: Exception) {
                 CrashHandler.logError(appContext, "PowerStateUpdater.start", e)
